@@ -79,15 +79,16 @@
   </svg>
   <div class="brand"><img src="{{ photo('hme-logo.webp', 400) }}" alt="Logo HME"><div><b>PT Hexa Multi Energi</b><span>Clean energy for a better future</span></div></div>
   <div class="title">
-    <h1 class="display">Penawaran {{ 'BOS PLTS' if bos else 'PLTS' }}<span class="sun">{{ s.type }} {{ s.mounting }}</span></h1>
+    <h1 class="display">Penawaran {{ 'BOS PLTS' if bos else 'PLTS' }}<span class="sun">{% if opts %}{{ opts|map(attribute='p.system.type')|unique|join(' / ') }}{% else %}{{ s.type }}{% endif %} {{ s.mounting }}</span></h1>
     <p class="sub">{{ 'Material Balance of System dan Instalasi' if bos else 'Penawaran awal · Pembangkit Listrik Tenaga Surya' if pre else 'Pembangkit Listrik Tenaga Surya' }}</p>
   </div>
   {% if opts %}
   {%- set o1, o2 = opts[0], opts[-1] -%}
   <dl class="specs">
-    <div class="cap multi"><dt>{{ opts|length }} opsi kapasitas</dt><dd>{% for o in opts %}{{ o.p.system.capacity_kwp|kwp }}{% if not loop.last %}<span class="slash">/</span>{% endif %}{% endfor %} <small>kWp</small></dd></div>
-    <div><dt>Modul surya</dt><dd>{% for o in opts %}{{ o.p.system.panel.qty|num }}{% if not loop.last %} / {% endif %}{% endfor %} × {{ s.panel.brand }} {{ s.panel.wp }} Wp</dd></div>
-    <div><dt>Inverter</dt><dd>{{ s.inverter.brand }} {% for o in opts %}{{ o.p.system.inverter.kva|kwp }}{% if not loop.last %} / {% endif %}{% endfor %} kVA</dd></div>
+    {%- set kw = opts|map(attribute='p.system.capacity_kwp')|unique|list %}
+    {% if kw|length == 1 %}<div class="cap"><dt>Kapasitas · {{ opts|length }} opsi baterai</dt><dd>{{ kw[0]|kwp }} <small>kWp</small></dd></div>{% else %}<div class="cap multi"><dt>{{ opts|length }} opsi kapasitas</dt><dd>{% for o in opts %}{{ o.p.system.capacity_kwp|kwp }}{% if not loop.last %}<span class="slash">/</span>{% endif %}{% endfor %} <small>kWp</small></dd></div>{% endif %}
+    <div><dt>Modul surya</dt><dd>{% if opts|map(attribute='p.system.panel.wp')|unique|list|length > 1 %}{% for o in opts %}{{ o.p.system.panel.qty|num }} × {{ o.p.system.panel.wp }} Wp{% if not loop.last %} / {% endif %}{% endfor %}{% else %}{{ opts|map(attribute='p.system.panel.qty')|unique|join(' / ') }} × {{ s.panel.brand }} {{ s.panel.wp }} Wp{% endif %}</dd></div>
+    <div><dt>Inverter</dt><dd>{{ s.inverter.brand }} {% for k in opts|map(attribute='p.system.inverter.kva')|unique %}{{ k|kwp }}{% if not loop.last %} / {% endif %}{% endfor %} kVA</dd></div>
     {%- set bl = opts|map(attribute='p.system.battery')|select|map('replace', '1 × ', '')|unique|list %}
     {% if bl %}<div><dt>Baterai</dt><dd>{{ bl|join(' / ') }}</dd></div>{% endif %}
   </dl>
@@ -104,6 +105,9 @@
     {% if p.client.attention %}<div class="attn">u.p. {{ p.client.attention }}</div>{% endif %}
     {% if bos %}<div class="loc">Site {{ site.name }}, {{ loc }}</div>
     <p class="verdict"><b>Material BOS, instalasi, commissioning, dan perizinan</b> oleh HME. Modul surya dan inverter disuplai {{ dev }}.</p>
+    {% elif pre and opts %}<div class="loc">{{ loc }}</div>
+    {%- set cx = opts|map(attribute='fin.capex')|list %}
+    <p class="verdict">{{ opts|length }} opsi sistem, nilai penawaran awal <b>Rp&nbsp;{{ cx|min|short }}–{{ cx|max|short }}</b> (belum PPN), termasuk {{ ID.price_scope or 'material dan instalasi' }}. Harga final setelah survei lokasi.</p>
     {% elif pre %}<div class="loc">{{ loc }}</div>
     <p class="verdict">Nilai penawaran awal <b>Rp&nbsp;{{ fin.capex|short }}</b> (belum PPN), termasuk {{ ID.price_scope or 'material dan instalasi' }}. Harga final setelah survei lokasi.</p>
     {% elif opts %}<div class="loc">{{ loc }}</div>
@@ -190,7 +194,8 @@
 {# ---------------------------------------------------------------- opsi (multi-option offer: side-by-side comparison) #}
 {% elif kind == 'opsi' %}
     <h2 class="display head">Perbandingan Opsi</h2>
-    <p class="lead">{{ p.client.name }} saat ini memakai sekitar <b>{{ L.monthly_kwh|num }}&nbsp;kWh</b> listrik PLN per bulan, dengan tagihan sekitar <b>Rp&nbsp;{{ L.monthly_bill|short }}</b>{% if f.tariff_note %} ({{ f.tariff_note }}){% endif %}. {{ ID.options_lead or '' }} Kami menyiapkan {{ opts|length }} opsi PLTS {{ s.type }} {{ s.mounting|lower }}; pilih salah satu. Rincian tiap opsi ada di halaman berikutnya.</p>
+    {% if pre %}<p class="lead">{{ ID.options_lead or '' }} Kami menyiapkan {{ opts|length }} opsi PLTS untuk {{ p.client.name }}; pilih salah satu. Ini penawaran awal: desain, harga, dan jadwal final kami susun setelah survei lokasi. Rincian tiap opsi ada di halaman berikutnya.</p>
+    {% else %}<p class="lead">{{ p.client.name }} saat ini memakai sekitar <b>{{ L.monthly_kwh|num }}&nbsp;kWh</b> listrik PLN per bulan, dengan tagihan sekitar <b>Rp&nbsp;{{ L.monthly_bill|short }}</b>{% if f.tariff_note %} ({{ f.tariff_note }}){% endif %}. {{ ID.options_lead or '' }} Kami menyiapkan {{ opts|length }} opsi PLTS {{ s.type }} {{ s.mounting|lower }}; pilih salah satu. Rincian tiap opsi ada di halaman berikutnya.</p>{% endif %}
     <table class="data cmp{{ ' n3' if opts|length > 2 }}">
       <colgroup><col style="width:58mm">{% for o in opts %}<col>{% endfor %}</colgroup>
       <tr><th></th>{% for o in opts %}<th class="num">Opsi {{ o.letter }}<small>{{ o.label }}</small></th>{% endfor %}</tr>
@@ -199,20 +204,23 @@
       <tr><td>Inverter</td>{% for o in opts %}<td class="num">{% if o.p.system.inverter.qty > 1 %}{{ o.p.system.inverter.qty }} × {% endif %}{{ o.p.system.inverter.brand }} {{ o.p.system.inverter.model }}</td>{% endfor %}</tr>
       {% if s.battery %}<tr><td>Baterai</td>{% for o in opts %}<td class="num">{{ (o.p.system.battery or '-')|replace('1 × ', '') }}</td>{% endfor %}</tr>{% endif %}
       <tr><td>Produksi listrik surya</td>{% for o in opts %}<td class="num">± {{ (o.fin.y1_energy/12)|num }} kWh/bulan</td>{% endfor %}</tr>
-      <tr><td>Kebutuhan listrik yang dipasok PLTS</td>{% for o in opts %}<td class="num">± {{ (o.fin.load.solar_share*100)|num }}%</td>{% endfor %}</tr>
+      {% if not pre %}<tr><td>Kebutuhan listrik yang dipasok PLTS</td>{% for o in opts %}<td class="num">± {{ (o.fin.load.solar_share*100)|num }}%</td>{% endfor %}</tr>{% endif %}
+      <tr><td>Sistem</td>{% for o in opts %}<td class="num">{{ o.p.system.type }}</td>{% endfor %}</tr>
+      {% if s.roof_area_m2 %}<tr><td>Perkiraan luas atap</td>{% for o in opts %}<td class="num">± {{ o.p.system.roof_area_m2|num }} m²</td>{% endfor %}</tr>{% endif %}
       <tr class="sep"><td>Harga{{ ' preliminary' if ppre }} sebelum PPN</td>{% for o in opts %}<td class="num">Rp&nbsp;{{ o.fin.capex|num }}</td>{% endfor %}</tr>
       <tr><td>Total{{ ' preliminary' if ppre }} termasuk PPN {{ p.price.vat_pct }}%</td>{% for o in opts %}<td class="num">Rp&nbsp;{{ o.fin.grand|num }}</td>{% endfor %}</tr>
-      <tr class="sep"><td>Hemat tahun pertama</td>{% for o in opts %}<td class="num pos"><b>Rp&nbsp;{{ o.fin.y1_saving|short }}</b><small>± Rp&nbsp;{{ o.fin.monthly_saving|short }} per bulan</small></td>{% endfor %}</tr>
+      {% if not pre %}<tr class="sep"><td>Hemat tahun pertama</td>{% for o in opts %}<td class="num pos"><b>Rp&nbsp;{{ o.fin.y1_saving|short }}</b><small>± Rp&nbsp;{{ o.fin.monthly_saving|short }} per bulan</small></td>{% endfor %}</tr>
       <tr><td>Tagihan PLN per bulan</td>{% for o in opts %}<td class="num">Rp&nbsp;{{ o.fin.load.monthly_bill|short }} → Rp&nbsp;{{ o.fin.load.bill_after|short }}</td>{% endfor %}</tr>
       <tr><td>Balik modal</td>{% for o in opts %}<td class="num"><b>{{ o.fin.payback|payback }}</b></td>{% endfor %}</tr>
       <tr><td>Tingkat pengembalian (IRR)</td>{% for o in opts %}<td class="num">{% if o.fin.irr %}{{ (o.fin.irr*100)|num(1) }}% per tahun{% else %}-{% endif %}</td>{% endfor %}</tr>
-      <tr><td>Emisi CO₂ dihindari</td>{% for o in opts %}<td class="num">{{ o.fin.co2_y1|num }} ton/tahun</td>{% endfor %}</tr>
+      <tr><td>Emisi CO₂ dihindari</td>{% for o in opts %}<td class="num">{{ o.fin.co2_y1|num }} ton/tahun</td>{% endfor %}</tr>{% endif %}
     </table>
     {% if ID.options_notes %}
     <h3 class="sect">Cara Memilih</h3>
     <ol class="implic">{% for x in ID.options_notes %}<li>{{ x }}</li>{% endfor %}</ol>
     {% endif %}
-    <p class="note">Penghematan dihitung dari energi surya yang terpakai di lokasi, tanpa kredit ekspor, dengan profil beban {% if L.saturday_hours %}Senin – Jumat pukul {{ '%02d.00' % L.work_hours[0] }}–{{ '%02d.00' % L.work_hours[1] }}, Sabtu {{ '%02d.00' % L.saturday_hours[0] }}–{{ '%02d.00' % L.saturday_hours[1] }}{% else %}{{ days_id }} pukul {{ '%02d.00' % L.work_hours[0] }}–{{ '%02d.00' % L.work_hours[1] }}{% endif %} dan beban di luar jam kerja ± {{ L.base_pct|num }}% beban jam kerja. Asumsi lengkap ada di Ringkasan Eksekutif tiap opsi.{% if ppre %} Harga masih preliminary; harga final setelah survei lokasi dan desain detail.{% endif %}</p>
+    {% if pre %}<p class="note">Harga berlaku 14 hari dan dapat berubah setelah survei lokasi.{% for x in ID.prelim_notes or [] %} {{ x }}{% endfor %} Perkiraan produksi untuk hari rata-rata; hasil sebenarnya bergantung pada arah, kemiringan, dan bayangan atap.</p>
+    {% else %}<p class="note">Penghematan dihitung dari energi surya yang terpakai di lokasi, tanpa kredit ekspor, dengan profil beban {% if L.saturday_hours %}Senin – Jumat pukul {{ '%02d.00' % L.work_hours[0] }}–{{ '%02d.00' % L.work_hours[1] }}, Sabtu {{ '%02d.00' % L.saturday_hours[0] }}–{{ '%02d.00' % L.saturday_hours[1] }}{% else %}{{ days_id }} pukul {{ '%02d.00' % L.work_hours[0] }}–{{ '%02d.00' % L.work_hours[1] }}{% endif %} dan beban di luar jam kerja ± {{ L.base_pct|num }}% beban jam kerja. Asumsi lengkap ada di Ringkasan Eksekutif tiap opsi.{% if ppre %} Harga masih preliminary; harga final setelah survei lokasi dan desain detail.{% endif %}</p>{% endif %}
 
 {# ---------------------------------------------------------------- profil (multi-option: load profile vs. solar of each option) #}
 {% elif kind == 'profil' %}
@@ -239,7 +247,7 @@
     </table>
 
 {% elif kind == 'ringkasan' and pre %}
-    <h2 class="display head">Ringkasan Penawaran Awal</h2>
+    <h2 class="display head">Ringkasan Penawaran Awal{% if optsfx %} <span class="opt-tag">Opsi {{ O.letter }} · {{ s.capacity_kwp|kwp }} kWp</span>{% endif %}</h2>
     <p class="lead">PT Hexa Multi Energi mengusulkan PLTS {{ s.type }} {{ s.mounting|lower }} berkapasitas <b>{{ s.capacity_kwp|kwp }}&nbsp;kWp</b> untuk {{ p.client.name }}. Listrik surya dipakai langsung di siang hari{% if s.battery %}, kelebihannya disimpan di baterai untuk malam hari{% if s.type == 'Off-Grid' %}; ATS memindahkan beban ke PLN saat baterai hampir habis{% else %} dan sebagai cadangan saat listrik PLN padam{% endif %}{% endif %}. Ini penawaran awal; desain, harga, dan jadwal final kami susun setelah survei lokasi.</p>
     <div class="sheet">
       <div class="row"><div class="k">Sistem</div><div class="v">{{ s.capacity_kwp|kwp }} kWp<small>{{ s.type }} {{ s.mounting|lower }}</small></div></div>
@@ -247,6 +255,7 @@
       <div class="row"><div class="k">Inverter</div><div class="v">{{ s.inverter.qty }} × {{ s.inverter.brand }} {{ s.inverter.model }}<small>{{ s.inverter.kva|kwp }} kW</small></div></div>
       {% if s.battery %}<div class="row"><div class="k">Baterai</div><div class="v">{{ s.battery }}</div></div>{% endif %}
       <div class="row"><div class="k">Perkiraan produksi</div><div class="v">± {{ fin.y1_energy|num }} kWh/tahun<small>± {{ (fin.y1_energy/12)|num }} kWh per bulan</small></div></div>
+      {% if s.roof_area_m2 %}<div class="row"><div class="k">Perkiraan luas atap</div><div class="v">± {{ s.roof_area_m2|num }} m²<small>{{ s.panel.qty|num }} modul {{ s.module_size }} + jarak pemasangan</small></div></div>{% endif %}
       {% if p.price.breakdown %}{% for label, rp, note in p.price.breakdown %}<div class="row"><div class="k">{{ label }}</div><div class="v">Rp&nbsp;{{ rp|num }}{% if note %}<small>{{ note }}</small>{% endif %}</div></div>{% endfor %}
       <div class="row"><div class="k">Total sebelum PPN</div><div class="v">Rp&nbsp;{{ fin.capex|num }}</div></div>
       {% else %}<div class="row"><div class="k">Nilai penawaran awal</div><div class="v">Rp&nbsp;{{ fin.capex|num }}<small>belum termasuk PPN {{ p.price.vat_pct }}%</small></div></div>{% endif %}

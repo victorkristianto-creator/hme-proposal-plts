@@ -1408,14 +1408,19 @@ def build_pages_options(opts, pdir):
     """One proposal, several options: cover and comparison once, then summary, system, price and BOQ per option,
     then warranty, the datasheets of all options (each file once) and the closing page."""
     pages = [("cover", {}), ("opsi", {})]
-    if opts[0]["fin"].get("load"):
+    pre = is_preliminary(opts[0]["p"])  # preliminary offer: summary and system per option, no savings/price/BOQ/warranty
+    if opts[0]["fin"].get("load") and not pre:
         pages.append(("profil", {}))
     for i, o in enumerate(opts):
+        if pre:
+            pages += [("ringkasan", dict(opt=i)), ("sistem", dict(opt=i))]
+            continue
         pages += [("ringkasan", dict(opt=i)), ("sistem", dict(opt=i)), ("harga", dict(opt=i))]
         boq = o["p"].get("id", {}).get("boq") or o["p"]["boq"]
         for k, chunk in enumerate(boq_pages_v2(boq)):
             pages.append(("boq", dict(sections=chunk, part=k, opt=i)))
-    pages.append(("garansi", {}))
+    if not pre:
+        pages.append(("garansi", {}))
     seen, ds_all = set(), []
     for o in opts:
         for ds in o["p"].get("datasheets", []):
@@ -1509,6 +1514,45 @@ DS_DPI, DS_JPEG_Q = 150, 70        # datasheet pages are placed as JPEG pictures
 IMG_DPI, IMG_JPEG_Q = 140, 70      # every other picture in the final PDF is capped at this resolution
 
 
+def cap_images(doc, dpi, quality):
+    """Downsample every picture that is stored finer than `dpi` at its LARGEST size on any page, once per image.
+    Not doc.rewrite_images(): it resamples a shared image (the HME logo on cover, every running head and the
+    closing page) once per occurrence, so the logo ended up 2-6 px wide and showed as a plain brown hexagon."""
+    import io
+    from PIL import Image
+    widest = {}  # xref -> (smask, displayed width and height in pt)
+    for page in doc:
+        for im in page.get_images(full=True):
+            xref, smask = im[0], im[1]
+            for r in page.get_image_rects(xref):
+                w, h = widest.get(xref, (smask, (0, 0)))[1]
+                widest[xref] = (smask, (max(w, r.width), max(h, r.height)))
+    for xref, (smask, (w_pt, h_pt)) in widest.items():
+        try:
+            pix = pymupdf.Pixmap(doc, xref)
+            if smask:
+                pix = pymupdf.Pixmap(pix, pymupdf.Pixmap(doc, smask))
+        except Exception:
+            continue
+        need_w, need_h = max(1, round(w_pt / 72 * dpi)), max(1, round(h_pt / 72 * dpi))
+        if pix.width <= need_w * 1.07 or pix.height <= need_h * 1.07 or not w_pt:
+            continue
+        if pix.alpha and max(pix.width, pix.height) <= 600:  # logos: a few KB, keep them sharp when zoomed in
+            continue
+        if pix.colorspace and pix.colorspace.n not in (1, 3):
+            pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
+        mode = {1: "L", 3: "RGB"}[pix.n - pix.alpha] + ("A" if pix.alpha else "")
+        img = Image.frombytes(mode, (pix.width, pix.height), pix.samples)
+        scale = max(need_w / pix.width, need_h / pix.height)
+        img = img.resize((max(1, round(pix.width * scale)), max(1, round(pix.height * scale))), Image.LANCZOS)
+        buf = io.BytesIO()
+        if pix.alpha:
+            img.save(buf, "PNG", optimize=True)
+        else:
+            img.save(buf, "JPEG", quality=quality, optimize=True)
+        doc[0].replace_image(xref, stream=buf.getvalue())
+
+
 def stamp_datasheets(pdf_path, pages, light=True):
     """Place the datasheet pages in their slots. light (default): each source page as one JPEG at DS_DPI,
     so a heavy vector datasheet does not make the proposal slow to open; light=False keeps them as vectors."""
@@ -1526,10 +1570,7 @@ def stamp_datasheets(pdf_path, pages, light=True):
                     else:
                         doc[idx].show_pdf_page(rect, src, pg, keep_proportion=True)
     if light:  # Chrome rasterises SVG filters and some photos larger than needed: cap them, then drop unused font glyphs
-        try:
-            doc.rewrite_images(dpi_threshold=IMG_DPI + 10, dpi_target=IMG_DPI, quality=IMG_JPEG_Q, lossy=True, lossless=True)
-        except AttributeError:  # PyMuPDF < 1.24.10
-            pass
+        cap_images(doc, IMG_DPI, IMG_JPEG_Q)
         doc.subset_fonts()
     tmp = pdf_path.with_suffix(".tmp.pdf")
     doc.save(tmp, garbage=4, deflate=True, clean=light)

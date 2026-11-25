@@ -183,6 +183,8 @@ per opsi: Ringkasan Eksekutif, Spesifikasi, Penawaran Harga, Daftar Material (be
 datasheet semua opsi (tiap file sekali) · Terima Kasih. `load.saturday_hours: [7, 12]` = jam kerja Sabtu yang lebih pendek.
 `price.preliminary: true` = harga disebut "preliminary" (cover, perbandingan, ringkasan, halaman harga) tanpa masuk mode penawaran awal.
 `client.attention` = penerima di cover ("u.p. …").
+`meta.preliminary: true` + `options` = penawaran awal multi-opsi: Cover · Perbandingan Opsi (tanpa hemat/balik modal) · per opsi Ringkasan Penawaran Awal + Spesifikasi · Datasheet · Terima Kasih.
+`system.roof_area_m2` (+ `system.module_size`) = perkiraan luas atap, tampil di Perbandingan Opsi dan Ringkasan Penawaran Awal.
 
 ## Ukuran File
 
