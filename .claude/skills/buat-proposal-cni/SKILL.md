@@ -113,10 +113,22 @@ Lalu **lihat** PNG halaman yang berisi data proyek (cover, ringkasan, profil beb
 
 Perbaiki dan build ulang sampai bersih. Jangan lapor selesai sebelum PDF dicek.
 
-## 6. Lapor
+## 6. Simpan ke folder klien
+
+Berlaku untuk semua skill proposal. Setelah PDF bersih dari peringatan dan sudah dilihat, **salin** (jangan pindahkan) `proposal-generator/output/<id>.pdf` ke folder klien di `D:\proposal`, tanpa menunggu diminta:
+
+1. **Cari folder yang sudah ada** dengan melihat daftar isi `D:\proposal`. Cocokkan nama klien dan nomor penawaran (abaikan huruf besar/kecil, "PT", "Pak", "Bu"). BOQ dari user yang berada di dalam `D:\proposal\<folder>` → pakai folder itu. Nama klien sama tapi nomornya beda (revisi atau opsi lain) → tetap folder klien itu. Nomor sama tapi klien beda → bukan foldernya. Lebih dari satu folder cocok → pilih yang nomornya sama; masih ragu → tanya user.
+2. **Belum ada** → buat `D:\proposal\<nomor> <nama klien singkat>`, huruf kecil, tanpa "PT" (pola: `123 nama klien`). Penawaran awal (preliminary) tanpa folder klien → `D:\proposal\prelim`.
+3. **Nama file** = `<id>.pdf`, sama dengan nama proyek (`<nomor>-<klien>[-<tipe>].pdf`, revisi `<nomor>rev1-...`). Beberapa opsi untuk satu klien masuk ke satu folder.
+4. **Jangan menimpa atau mengganti nama file yang sudah ada.** Nama sudah dipakai dan isinya beda → timpa hanya bila itu salinan dari build sebelumnya di sesi yang sama; selain itu tanya user (timpa atau simpan sebagai revisi).
+5. Cocokkan hash salinan dengan aslinya. `D:\proposal` tidak ada di komputer ini → lewati dan sebut di laporan.
+
+Nama folder klien tidak boleh ditulis ke file yang di-commit (repo publik).
+
+## 7. Lapor
 
 Singkat, Bahasa Indonesia:
-- path PDF (dan kirim file ke user);
+- path PDF di `D:\proposal\...` (dan kirim file ke user); sebut bila foldernya baru dibuat;
 - kapasitas, harga, hemat/bulan, payback;
 - asumsi yang dipakai: iradiasi kota X kWh/m²/hari (sumber) × performance ratio 80% × 365 hari, degradasi 1% tahun 1 lalu 0,4%/tahun, O&M 1% investasi/tahun, penggantian inverter tahun 12 (Rp …) dan baterai tahun 10 dan 20 bila ada (rumah tinggal: O&M 0,5% dan baterai sekali di tahun 15), eskalasi tarif 2%/tahun, tanpa ekspor;
 - balik modal, IRR, hemat per bulan (hemat per bulan = pengurangan tagihan, sebelum O&M), dan produksi kWh per bulan (sama dengan baris "Produksi listrik surya" di Ringkasan Eksekutif; keuntungan bersih 25 tahun dan biaya listrik surya/LCOE tidak lagi ditampilkan di Ringkasan);

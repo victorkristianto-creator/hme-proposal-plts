@@ -82,6 +82,10 @@ Baca dan selesaikan semua peringatan (`! …`). `check_pdf.py` hanya mendeteksi 
 - total = BOQ, PPN 11%, grand total cocok, harga per Wp masuk akal;
 - tidak ada modul atau inverter di BOQ; tidak ada kata hemat, balik modal, atau tagihan di halaman mana pun; tidak ada "None"/"{kota}"/"{developer}".
 
-## 5. Lapor
+## 5. Simpan ke folder klien
 
-Singkat, Bahasa Indonesia: path PDF (dan kirim file ke user), kapasitas, harga, Rp/Wp, yang tidak konsisten di BOQ, dan yang memakai default (termin, jadwal, syarat tambahan).
+Setelah PDF bersih, salin ke `D:\proposal\<nomor> <nama klien singkat>\<id>.pdf` (folder yang sudah ada dipakai, belum ada dibuat) tanpa menunggu diminta. Ikuti aturan lengkap di bagian "Simpan ke folder klien" pada `.claude/skills/buat-proposal-cni/SKILL.md`: pencocokan folder, penamaan, dan larangan menimpa. Nama folder memakai klien di BOQ (developer atau site), sesuai folder yang sudah ada.
+
+## 6. Lapor
+
+Singkat, Bahasa Indonesia: path PDF di `D:\proposal\...` (dan kirim file ke user; sebut bila foldernya baru dibuat), kapasitas, harga, Rp/Wp, yang tidak konsisten di BOQ, dan yang memakai default (termin, jadwal, syarat tambahan).

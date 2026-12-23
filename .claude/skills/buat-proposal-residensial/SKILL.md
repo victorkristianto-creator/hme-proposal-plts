@@ -112,8 +112,12 @@ Selesaikan peringatan (`! …`). Lalu **lihat** PNG di `proposal-generator/outpu
 - Spesifikasi: layout memperlihatkan semua modul;
 - Garansi: sesuai catatan BOQ. Halaman ini memuat baris "SLO dan NIDI diurus HME" dari _base — biarkan kecuali user minta dihapus.
 
-## 5. Lapor
+## 5. Simpan ke folder klien
 
-Singkat, Bahasa Indonesia: path PDF (dan kirim file ke user), sistem, harga sebelum PPN / PPN / total, hemat tahun pertama (± per bulan),
+Setelah PDF bersih, salin ke `D:\proposal\<nomor> <nama klien singkat>\<id>.pdf` (folder yang sudah ada dipakai, belum ada dibuat) tanpa menunggu diminta. Ikuti aturan lengkap di bagian "Simpan ke folder klien" pada `.claude/skills/buat-proposal-cni/SKILL.md`: pencocokan folder, penamaan, dan larangan menimpa. Mode penawaran awal tanpa folder klien → `D:\proposal\prelim`.
+
+## 6. Lapor
+
+Singkat, Bahasa Indonesia: path PDF di `D:\proposal\...` (dan kirim file ke user; sebut bila foldernya baru dibuat), sistem, harga sebelum PPN / PPN / total, hemat tahun pertama (± per bulan),
 tagihan sebelum → sesudah, balik modal, IRR, produksi (kWh/tahun dan ± kWh/bulan), yang diasumsikan (kota, tarif, pemakaian, model inverter, nomor),
 datasheet yang tidak ketemu, dan ukuran PDF. Beberapa paket untuk klien yang sama → satu proyek per paket, nomor berurutan, laporkan dalam satu tabel.
