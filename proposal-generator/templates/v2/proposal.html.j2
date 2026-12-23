@@ -25,6 +25,7 @@
   'tagihan': 'Profil Beban dan Energi', 'ringkasan': 'Ringkasan Eksekutif', 'bos': 'Ringkasan Penawaran', 'tentang': 'Profil Perusahaan', 'sistem': 'Spesifikasi Sistem', 'energi': 'Analisis Profil Energi',
   'penghematan': 'Analisis Penghematan', 'proyeksi': 'Proyeksi Arus Kas' if pb else 'Proyeksi Penghematan', 'harga': 'Penawaran Harga', 'lingkup': 'Lingkup Pekerjaan',
   'boq': 'Daftar Material', 'opsi': 'Perbandingan Opsi', 'profil': 'Profil Beban dan Produksi Surya', 'garansi': 'Garansi dan Jadwal', 'datasheet': 'Lampiran Datasheet',
+  'om': 'Layanan O&M', 'kesimpulan': 'Kesimpulan',
 } -%}
 {%- macro tick() -%}<svg class="tick" viewBox="0 0 16 16" aria-label="ya"><path d="M3.5 8.4l3 3 6-6.8"/></svg>{%- endmacro -%}
 {%- macro hexclip(id, cx, cy, w, r=4) -%}<clipPath id="{{ id }}"><path d="{{ hexp(cx, cy, w, r) }}"/></clipPath>{%- endmacro -%}
@@ -90,7 +91,9 @@
     <div><dt>Modul surya</dt><dd>{% if opts|map(attribute='p.system.panel.wp')|unique|list|length > 1 %}{% for o in opts %}{{ o.p.system.panel.qty|num }} × {{ o.p.system.panel.wp }} Wp{% if not loop.last %} / {% endif %}{% endfor %}{% else %}{{ opts|map(attribute='p.system.panel.qty')|unique|join(' / ') }} × {{ s.panel.brand }} {{ s.panel.wp }} Wp{% endif %}</dd></div>
     <div><dt>Inverter</dt><dd>{{ s.inverter.brand }} {% for k in opts|map(attribute='p.system.inverter.kva')|unique %}{{ k|kwp }}{% if not loop.last %} / {% endif %}{% endfor %} kVA</dd></div>
     {%- set bl = opts|map(attribute='p.system.battery')|select|map('replace', '1 × ', '')|unique|list %}
-    {% if bl %}<div><dt>Baterai</dt><dd>{{ bl|join(' / ') }}</dd></div>{% endif %}
+    {%- set bk = opts|map(attribute='p.system.battery_kwh')|select|unique|list %}
+    {% if bl and bl|length > 2 and bk %}<div><dt>Baterai</dt><dd>{% for k in bk %}{{ k|num }}{% if not loop.last %} / {% endif %}{% endfor %} kWh{% if p.id.battery_brand %} · {{ p.id.battery_brand }}{% endif %}</dd></div>
+    {% elif bl %}<div><dt>Baterai</dt><dd>{{ bl|join(' / ') }}</dd></div>{% endif %}
   </dl>
   {% else %}
   <dl class="specs">
@@ -170,7 +173,7 @@
     <div class="block">
       <h3>Profil Daya Harian: Beban, Surya, dan PLN</h3>
       {{ chart_billday2|safe }}
-      <p class="note">{% if shaped_load(L) %}Hari kerja ({{ days_id }}, {{ '%02d'|format(L.work_hours[0]) }}.00–{{ '%02d'|format(L.work_hours[1]) }}.00). Beban dibagi dari total kWh rekening ke jam kerja; di luar jam kerja ± {{ L.base_pct|num }}% beban jam kerja.{% else %}Beban dari rata-rata LWBP/WBP di rekening.{% endif %} Area kuning = dipasok PLTS pada hari cerah, garis navy = yang masih dibeli dari PLN.{% if s.battery_kwh %} Area hijau muda = kelebihan surya yang mengisi baterai, area hijau tua = baterai memasok beban.{% endif %} Penghematan dihitung dari campuran hari cerah, berawan, dan hujan. Bentuk beban per jam yang sebenarnya kami pastikan dengan data AMR PLN atau logger saat survei.</p>
+      <p class="note">{% if L.hourly %}{{ L.hourly_note }}{% elif shaped_load(L) %}Hari kerja ({{ days_id }}, {{ '%02d'|format(L.work_hours[0]) }}.00–{{ '%02d'|format(L.work_hours[1]) }}.00). Beban dibagi dari total kWh rekening ke jam kerja; di luar jam kerja ± {{ L.base_pct|num }}% beban jam kerja.{% else %}Beban dari rata-rata LWBP/WBP di rekening.{% endif %} Area kuning = dipasok PLTS pada hari cerah, garis navy = yang masih dibeli dari PLN.{% if s.battery_kwh %} Area hijau muda = kelebihan surya yang mengisi baterai, area hijau tua = baterai memasok beban.{% endif %} Penghematan dihitung dari campuran hari cerah, berawan, dan hujan. {% if not L.hourly %}Bentuk beban per jam yang sebenarnya kami pastikan dengan data AMR PLN atau logger saat survei.{% endif %}</p>
     </div>
     <div class="two bill-split">
       <div class="sheet compact-sheet bill">
@@ -182,8 +185,8 @@
         <h3>Artinya untuk PLTS</h3>
         <ol class="implic">
           {%- set wbp_ratio = (b.wbp_rp_kwh / b.lwbp_rp_kwh) if b.lwbp_rp_kwh else 1 -%}
-          {% if fin.scr >= 0.995 %}<li>{% if shaped_load(L) %}Beban mengikuti jam kerja, ± {{ L.load_kw|num }}&nbsp;kW di jam surya{% else %}Beban {{ 'merata siang dan malam' if ba.flat else 'berubah antar blok waktu' }}, ± {{ ba.kw_lwbp|num }}&nbsp;kW di jam surya{% endif %}, di atas puncak daya PLTS {{ L.pv_peak_kw|num }}&nbsp;kW pada hari cerah. Semua listrik surya terpakai sendiri, tanpa ekspor.</li>
-          {% else %}<li>{% if shaped_load(L) %}Beban mengikuti jam kerja, ± {{ L.load_kw|num }}&nbsp;kW di jam surya{% else %}Beban {{ 'merata siang dan malam' if ba.flat else 'berubah antar blok waktu' }}, ± {{ ba.kw_lwbp|num }}&nbsp;kW di jam surya{% endif %}. Pada sebagian jam, daya PLTS (puncak {{ L.pv_peak_kw|num }}&nbsp;kW pada hari cerah) melebihi beban, jadi hanya {{ (fin.scr*100)|num }}% produksi yang terpakai sendiri. Hanya bagian itu yang dihitung sebagai penghematan, tanpa ekspor.</li>{% endif %}
+          {% if fin.scr >= 0.995 %}<li>{% if L.hourly %}Beban mengikuti profil pengukuran PQA, ± {{ L.load_kw|num }}&nbsp;kW di jam surya{% elif shaped_load(L) %}Beban mengikuti jam kerja, ± {{ L.load_kw|num }}&nbsp;kW di jam surya{% else %}Beban {{ 'merata siang dan malam' if ba.flat else 'berubah antar blok waktu' }}, ± {{ ba.kw_lwbp|num }}&nbsp;kW di jam surya{% endif %}, di atas puncak daya PLTS {{ L.pv_peak_kw|num }}&nbsp;kW pada hari cerah. Semua listrik surya terpakai sendiri, tanpa ekspor.</li>
+          {% else %}<li>{% if L.hourly %}Beban mengikuti profil pengukuran PQA, ± {{ L.load_kw|num }}&nbsp;kW di jam surya{% elif shaped_load(L) %}Beban mengikuti jam kerja, ± {{ L.load_kw|num }}&nbsp;kW di jam surya{% else %}Beban {{ 'merata siang dan malam' if ba.flat else 'berubah antar blok waktu' }}, ± {{ ba.kw_lwbp|num }}&nbsp;kW di jam surya{% endif %}. Pada sebagian jam, daya PLTS (puncak {{ L.pv_peak_kw|num }}&nbsp;kW pada hari cerah) melebihi beban, jadi hanya {{ (fin.scr*100)|num }}% produksi yang terpakai sendiri. Hanya bagian itu yang dihitung sebagai penghematan, tanpa ekspor.</li>{% endif %}
           <li>PLTS menggantikan kWh LWBP, jadi penghematan dihitung pada Rp&nbsp;{{ ba.solar_rp_kwh|num }}/kWh (LWBP + PPJ), bukan harga rata-rata Rp&nbsp;{{ ba.rp_kwh|num }}.</li>
           <li>WBP hanya {{ (ba.wbp_share*100)|num }}% dari kWh tapi {{ (ba.wbp_rp_share*100)|num }}% dari biaya energi{% if wbp_ratio|round(2) != 1 %}; tarifnya {{ wbp_ratio|num(1) }}× LWBP{% endif %}.</li>
         </ol>
@@ -193,24 +196,29 @@
 {# ---------------------------------------------------------------- ringkasan #}
 {# ---------------------------------------------------------------- opsi (multi-option offer: side-by-side comparison) #}
 {% elif kind == 'opsi' %}
+    {%- set same_pv = opts|map(attribute='p.system.capacity_kwp')|unique|list|length == 1 and opts|map(attribute='p.system.inverter.model')|unique|list|length == 1 and opts|map(attribute='p.system.battery')|select|list|length == opts|length %}
     <h2 class="display head">Perbandingan Opsi</h2>
     {% if pre %}<p class="lead">{{ ID.options_lead or '' }} Kami menyiapkan {{ opts|length }} opsi PLTS untuk {{ p.client.name }}; pilih salah satu. Ini penawaran awal: desain, harga, dan jadwal final kami susun setelah survei lokasi. Rincian tiap opsi ada di halaman berikutnya.</p>
+    {% elif not L %}<p class="lead">{{ ID.options_lead or '' }} Kami menyiapkan {{ opts|length }} opsi untuk {{ p.client.name }}{% if same_pv %}, semuanya dengan PLTS {{ s.capacity_kwp|kwp }}&nbsp;kWp ({{ s.panel.qty|num }} × {{ s.panel.brand }} {{ s.panel.wp }}&nbsp;Wp, {{ s.inverter.qty }} × {{ s.inverter.brand }} {{ s.inverter.model }}) yang memproduksi ± {{ (fin.y1_energy/12)|num }}&nbsp;kWh/bulan{% endif %}; pilih salah satu.</p>
     {% else %}<p class="lead">{{ p.client.name }} saat ini memakai sekitar <b>{{ L.monthly_kwh|num }}&nbsp;kWh</b> listrik PLN per bulan, dengan tagihan sekitar <b>Rp&nbsp;{{ L.monthly_bill|short }}</b>{% if f.tariff_note %} ({{ f.tariff_note }}){% endif %}. {{ ID.options_lead or '' }} Kami menyiapkan {{ opts|length }} opsi PLTS {{ s.type }} {{ s.mounting|lower }}; pilih salah satu. Rincian tiap opsi ada di halaman berikutnya.</p>{% endif %}
     <table class="data cmp{{ ' n3' if opts|length > 2 }}">
       <colgroup><col style="width:58mm">{% for o in opts %}<col>{% endfor %}</colgroup>
       <tr><th></th>{% for o in opts %}<th class="num">Opsi {{ o.letter }}<small>{{ o.label }}</small></th>{% endfor %}</tr>
-      <tr><td>Kapasitas</td>{% for o in opts %}<td class="num"><b>{{ o.p.system.capacity_kwp|kwp }} kWp</b></td>{% endfor %}</tr>
-      <tr><td>Modul surya</td>{% for o in opts %}<td class="num">{{ o.p.system.panel.qty|num }} × {{ o.p.system.panel.wp }} Wp</td>{% endfor %}</tr>
-      <tr><td>Inverter</td>{% for o in opts %}<td class="num">{% if o.p.system.inverter.qty > 1 %}{{ o.p.system.inverter.qty }} × {% endif %}{{ o.p.system.inverter.brand }} {{ o.p.system.inverter.model }}</td>{% endfor %}</tr>
+      {% if not same_pv %}<tr><td>Kapasitas</td>{% for o in opts %}<td class="num"><b>{{ o.p.system.capacity_kwp|kwp }} kWp</b></td>{% endfor %}</tr>{% endif %}
+      {% if not same_pv %}<tr><td>Modul surya</td>{% for o in opts %}<td class="num">{{ o.p.system.panel.qty|num }} × {{ o.p.system.panel.wp }} Wp</td>{% endfor %}</tr>{% endif %}
+      {% if not same_pv %}<tr><td>Inverter</td>{% for o in opts %}<td class="num">{% if o.p.system.inverter.qty > 1 %}{{ o.p.system.inverter.qty }} × {% endif %}{{ o.p.system.inverter.brand }} {{ o.p.system.inverter.model }}</td>{% endfor %}</tr>{% endif %}
       {% if s.battery %}<tr><td>Baterai</td>{% for o in opts %}<td class="num">{{ (o.p.system.battery or '-')|replace('1 × ', '') }}</td>{% endfor %}</tr>{% endif %}
-      <tr><td>Produksi listrik surya</td>{% for o in opts %}<td class="num">± {{ (o.fin.y1_energy/12)|num }} kWh/bulan</td>{% endfor %}</tr>
-      {% if not pre %}<tr><td>Kebutuhan listrik yang dipasok PLTS</td>{% for o in opts %}<td class="num">± {{ (o.fin.load.solar_share*100)|num }}%</td>{% endfor %}</tr>{% endif %}
-      <tr><td>Sistem</td>{% for o in opts %}<td class="num">{{ o.p.system.type }}</td>{% endfor %}</tr>
+      {% if not same_pv %}<tr><td>Produksi listrik surya</td>{% for o in opts %}<td class="num">± {{ (o.fin.y1_energy/12)|num }} kWh/bulan</td>{% endfor %}</tr>{% endif %}
+      {% if not pre and L %}<tr><td>Kebutuhan listrik yang dipasok PLTS</td>{% for o in opts %}<td class="num">± {{ (o.fin.load.solar_share*100)|num }}%</td>{% endfor %}</tr>{% endif %}
+      {% if not same_pv %}<tr><td>Sistem</td>{% for o in opts %}<td class="num">{{ o.p.system.type }}</td>{% endfor %}</tr>{% endif %}
       {% if s.roof_area_m2 %}<tr><td>Perkiraan luas atap</td>{% for o in opts %}<td class="num">± {{ o.p.system.roof_area_m2|num }} m²</td>{% endfor %}</tr>{% endif %}
-      <tr class="sep"><td>Harga{{ ' preliminary' if ppre }} sebelum PPN</td>{% for o in opts %}<td class="num">Rp&nbsp;{{ o.fin.capex|num }}</td>{% endfor %}</tr>
+      {% if p.price.breakdown %}{% for row in p.price.breakdown %}{% set bi = loop.index0 %}<tr{% if loop.first %} class="sep"{% endif %}><td>Harga {{ row[0]|replace(' 657,72 kWp','')|replace(' 1.044 kWh','')|replace(' 522 kWh','') }}</td>{% for o in opts %}<td class="num">Rp&nbsp;{{ o.p.price.breakdown[bi][1]|num }}</td>{% endfor %}</tr>{% endfor %}{% endif %}
+      <tr{% if not p.price.breakdown %} class="sep"{% endif %}><td>{{ 'Total' if p.price.breakdown else 'Harga' }}{{ ' preliminary' if ppre }} sebelum PPN</td>{% for o in opts %}<td class="num">Rp&nbsp;{{ o.fin.capex|num }}</td>{% endfor %}</tr>
       <tr><td>Total{{ ' preliminary' if ppre }} termasuk PPN {{ p.price.vat_pct }}%</td>{% for o in opts %}<td class="num">Rp&nbsp;{{ o.fin.grand|num }}</td>{% endfor %}</tr>
       {% if not pre %}<tr class="sep"><td>Hemat tahun pertama</td>{% for o in opts %}<td class="num pos"><b>Rp&nbsp;{{ o.fin.y1_saving|short }}</b><small>± Rp&nbsp;{{ o.fin.monthly_saving|short }} per bulan</small></td>{% endfor %}</tr>
-      <tr><td>Tagihan PLN per bulan</td>{% for o in opts %}<td class="num">Rp&nbsp;{{ o.fin.load.monthly_bill|short }} → Rp&nbsp;{{ o.fin.load.bill_after|short }}</td>{% endfor %}</tr>
+      {% if L %}<tr><td>Tagihan PLN per bulan</td>{% for o in opts %}<td class="num">Rp&nbsp;{{ o.fin.load.monthly_bill|short }} → Rp&nbsp;{{ o.fin.load.bill_after|short }}</td>{% endfor %}</tr>{% endif %}
+      {% if fin.bw %}<tr><td>Dari baterai di WBP</td>{% for o in opts %}<td class="num">Rp&nbsp;{{ o.fin.y1_batt_gain|short }}<small>{{ (o.fin.y1_batt_dis/365)|num }} kWh/hari</small></td>{% endfor %}</tr>{% endif %}
+      {% if fin.plan.om %}<tr><td>Biaya O&amp;M per tahun</td>{% for o in opts %}<td class="num">Rp&nbsp;{{ o.fin.plan.om|short }}</td>{% endfor %}</tr>{% endif %}
       <tr><td>Balik modal</td>{% for o in opts %}<td class="num"><b>{{ o.fin.payback|payback }}</b></td>{% endfor %}</tr>
       <tr><td>Tingkat pengembalian (IRR)</td>{% for o in opts %}<td class="num">{% if o.fin.irr %}{{ (o.fin.irr*100)|num(1) }}% per tahun{% else %}-{% endif %}</td>{% endfor %}</tr>
       <tr><td>Emisi CO₂ dihindari</td>{% for o in opts %}<td class="num">{{ o.fin.co2_y1|num }} ton/tahun</td>{% endfor %}</tr>{% endif %}
@@ -220,6 +228,7 @@
     <ol class="implic">{% for x in ID.options_notes %}<li>{{ x }}</li>{% endfor %}</ol>
     {% endif %}
     {% if pre %}<p class="note">Harga berlaku 14 hari dan dapat berubah setelah survei lokasi.{% for x in ID.prelim_notes or [] %} {{ x }}{% endfor %} Perkiraan produksi untuk hari rata-rata; hasil sebenarnya bergantung pada arah, kemiringan, dan bayangan atap.</p>
+    {% elif not L %}<p class="note">Penghematan dihitung dari energi surya yang terpakai di lokasi, tanpa kredit ekspor. {{ T.line[:1]|upper }}{{ T.line[1:] }}.{% if ppre %} Harga masih preliminary; harga final setelah survei lokasi dan desain detail.{% endif %}</p>
     {% else %}<p class="note">Penghematan dihitung dari energi surya yang terpakai di lokasi, tanpa kredit ekspor, dengan profil beban {% if L.saturday_hours %}Senin – Jumat pukul {{ '%02d.00' % L.work_hours[0] }}–{{ '%02d.00' % L.work_hours[1] }}, Sabtu {{ '%02d.00' % L.saturday_hours[0] }}–{{ '%02d.00' % L.saturday_hours[1] }}{% else %}{{ days_id }} pukul {{ '%02d.00' % L.work_hours[0] }}–{{ '%02d.00' % L.work_hours[1] }}{% endif %} dan beban di luar jam kerja ± {{ L.base_pct|num }}% beban jam kerja. Asumsi lengkap ada di Ringkasan Eksekutif tiap opsi.{% if ppre %} Harga masih preliminary; harga final setelah survei lokasi dan desain detail.{% endif %}</p>{% endif %}
 
 {# ---------------------------------------------------------------- profil (multi-option: load profile vs. solar of each option) #}
@@ -280,16 +289,17 @@
 
 {% elif kind == 'ringkasan' %}
     <h2 class="display head">Ringkasan Eksekutif{% if optsfx %} <span class="opt-tag">Opsi {{ O.letter }} · {{ s.capacity_kwp|kwp }} kWp</span>{% endif %}</h2>
-    <p class="lead">PT Hexa Multi Energi mengusulkan pembangunan PLTS {{ s.type }} {{ s.mounting|lower }} berkapasitas <b>{{ s.capacity_kwp|kwp }}&nbsp;kWp</b> untuk {{ p.client.name }}. {% if p.client.segment == 'Residential' %}Listrik surya dipakai langsung di siang hari{% if s.battery %}, sisanya disimpan di baterai untuk malam hari{% endif %}{% elif L and L.scr < 0.995 %}Sekitar <b>{{ (L.scr*100)|num }}%</b> listrik surya terpakai oleh {{ 'pabrik' if p.client.segment == 'Industrial' else 'bangunan' }}{% if s.battery %}, langsung atau lewat baterai,{% endif %}{% else %}Seluruh listrik surya dipakai langsung oleh {{ 'pabrik' if p.client.segment == 'Industrial' else 'bangunan' }}{% endif %}{% if L %} dan menggantikan sekitar <b>{{ (L.solar_share*100)|num }}%</b> kWh listrik dari PLN{% endif %}. Penghematan dihitung hanya dari energi yang benar-benar terpakai di lokasi, tanpa kredit ekspor.{% if L %} Setelah PLTS beroperasi, tagihan PLN bulanan Anda turun dari <b>Rp&nbsp;{{ L.monthly_bill|short }}</b> menjadi sekitar <b>Rp&nbsp;{{ L.bill_after|short }}</b>.{% endif %}</p>
+    <p class="lead">PT Hexa Multi Energi mengusulkan pembangunan PLTS {{ s.type }} {{ s.mounting|lower }} berkapasitas <b>{{ s.capacity_kwp|kwp }}&nbsp;kWp</b> untuk {{ p.client.name }}. {% if p.client.segment == 'Residential' %}Listrik surya dipakai langsung di siang hari{% if s.battery %}, sisanya disimpan di baterai untuk malam hari{% endif %}{% elif L and L.scr < 0.995 %}Sekitar <b>{{ (L.scr*100)|num }}%</b> listrik surya terpakai oleh {{ 'pabrik' if p.client.segment == 'Industrial' else 'bangunan' }}{% if s.battery %}, langsung atau lewat baterai,{% endif %}{% else %}Seluruh listrik surya dipakai langsung oleh {{ 'pabrik' if p.client.segment == 'Industrial' else 'bangunan' }}{% endif %}{% if L %} dan menggantikan sekitar <b>{{ (L.solar_share*100)|num }}%</b> kWh listrik dari PLN{% endif %}. Penghematan dihitung hanya dari energi yang benar-benar terpakai di lokasi, tanpa kredit ekspor.{% if L %} {% if (p.load or {}).get('estimated') %}{{ ID.load_note }} Dengan estimasi itu, tagihan PLN bulanan turun dari <b>{% else %}Setelah PLTS beroperasi, tagihan PLN bulanan Anda turun dari <b>{% endif %}Rp&nbsp;{{ L.monthly_bill|short }}</b> menjadi sekitar <b>Rp&nbsp;{{ L.bill_after|short }}</b>.{% endif %}</p>
     <div class="sheet">
       <div class="row"><div class="k">Sistem</div><div class="v">{{ s.capacity_kwp|kwp }} kWp<small>{{ s.panel.qty|num }} modul {{ s.panel.brand }} {{ s.panel.wp }} Wp · {{ s.inverter.qty }} inverter {{ s.inverter.brand }} {% if s.inverter.get("mix") %}{{ s.capacity_kva|kwp }}{% else %}{{ s.inverter.kva|kwp }}{% endif %} kVA</small></div></div>
       <div class="row"><div class="k">{{ 'Nilai investasi' if pb else 'Nilai penawaran HME' }}{{ ' (preliminary)' if ppre }}</div><div class="v">Rp&nbsp;{{ fin.capex|num }}<small>belum termasuk PPN {{ p.price.vat_pct }}%{% if cs %} · di luar {{ cs_text }} dari {{ dev }}{% endif %}</small></div></div>
       <div class="row money"><div class="k">Penghematan tahun pertama</div><div class="v">Rp&nbsp;{{ fin.y1_saving|short }}<small>{{ T.y1_monthly }}</small></div></div>
-      {% if pb %}<div class="row key"><div class="k">Balik modal</div><div class="v">{{ fin.payback|payback }}</div></div>
+      {% if fin.bw %}<div class="row"><div class="k">Baterai</div><div class="v">{{ s.battery_kwh|num }} kWh<small>± {{ (fin.y1_batt_dis/365)|num }} kWh/hari ke jam WBP · tambahan hemat Rp&nbsp;{{ fin.y1_batt_gain|short }}/tahun</small></div></div>{% endif %}
+      {% if pb %}<div class="row key"><div class="k">Balik modal</div><div class="v">{{ fin.payback|payback }}{% if fin.full %}<small>{{ fin.full.payback|payback }} bila seluruh produksi terpakai</small>{% endif %}</div></div>
       {% if fin.irr %}<div class="row"><div class="k">Tingkat pengembalian (IRR)</div><div class="v">{{ (fin.irr*100)|num(1) }}% per tahun<small>imbal hasil tahunan atas investasi</small></div></div>{% endif %}
       <div class="row"><div class="k">Produksi listrik surya</div><div class="v">± {{ (fin.y1_energy/12)|num }} kWh/bulan<small>{{ fin.y1_energy|num }} kWh di tahun pertama</small></div></div>
       {% else %}<div class="row"><div class="k">Energi surya terpakai</div><div class="v">{{ fin.y1_used|num }} kWh/tahun<small>± {{ (fin.y1_used/12)|num }} kWh per bulan</small></div></div>
-      <div class="row money key"><div class="k">Penghematan bersih {{ f.years }} tahun</div><div class="v">Rp&nbsp;{{ fin.total_saving|short }}<small>setelah biaya O&amp;M dan penggantian peralatan</small></div></div>{% endif %}
+      <div class="row money key"><div class="k">Penghematan bersih {{ f.years }} tahun</div><div class="v">Rp&nbsp;{{ fin.total_saving|short }}<small>setelah biaya O&amp;M{{ ' dan penggantian peralatan' if fin.plan and fin.plan['items'] }}</small></div></div>{% endif %}
       <div class="row"><div class="k">Emisi CO₂ dihindari</div><div class="v">{{ fin.co2_y1|num }} ton/tahun<small>setara serapan ± {{ ((fin.trees / 100)|round|int * 100)|num }} pohon dewasa</small></div></div>
     </div>
     <div class="block">
@@ -357,14 +367,14 @@
       <h3 class="sect">Klien Kami</h3>
       <div class="logos clients">{% for c in ['c-ph', 'c-mitra', 'c-sk', 'c-inkasa', 'c-im', 'c-sh', 'c-bravo', 'c-azana', 'c-boncafe', 'c-zhang'] %}<div><img src="{{ photo(c ~ '.webp', 320, 92, true) }}" alt=""></div>{% endfor %}</div>
       <h3 class="sect">Merek Komponen</h3>
-      <div class="logos brands">{% for c in ['b-jasolar', 'b-trina', 'b-jinko', 'b-huawei', 'b-sungrow', 'b-schneider', 'b-zte', 'b-solarack', 'b-supreme', 'b-kabelindo', 'b-jjlapp', 'b-soeasy'] %}<div><img class="{{ 'sq' if c in ['b-huawei', 'b-supreme', 'b-kabelindo', 'b-jinko'] }}" src="{{ photo(c ~ '.webp', 320, 92, true) }}" alt=""></div>{% endfor %}</div>
+      <div class="logos brands">{% for c in ['b-jasolar', 'b-trina', 'b-jinko', 'b-huawei', 'b-sungrow', 'b-solax', 'b-schneider', 'b-zte', 'b-solarack', 'b-supreme', 'b-kabelindo', 'b-jjlapp', 'b-soeasy', 'b-chint'] %}<div><img class="{{ 'sq' if c in ['b-huawei', 'b-supreme', 'b-kabelindo', 'b-jinko'] }}" src="{{ photo(c ~ '.webp', 320, 92, true) }}" alt=""></div>{% endfor %}</div>
     </div>
 
 {# ---------------------------------------------------------------- sistem #}
 {% elif kind == 'sistem' %}
     <h2 class="display head">Spesifikasi Sistem PLTS{% if optsfx %} <span class="opt-tag">Opsi {{ O.letter }} · {{ s.capacity_kwp|kwp }} kWp</span>{% endif %}</h2>
     {%- set lay = (p.get('images') or {}).get('layout') -%}
-    {% if lay %}<figure class="layout"><img src="{{ pphoto(lay, 2000, 88) }}" alt="Layout PLTS"><figcaption>{{ ID.layout_caption or p.images.layout_caption }} Layout final dikonfirmasi setelah survei dan desain detail.</figcaption></figure>
+    {% if lay %}<figure class="layout"><img src="{{ pphoto(lay, 2000, 88) }}" alt="Layout PLTS"><figcaption>{{ ID.layout_caption or p.images.layout_caption }} {% if ID.surveyed %}Layout final dikonfirmasi pada desain detail.{% else %}Layout final dikonfirmasi setelah survei dan desain detail.{% endif %}</figcaption></figure>
     {% elif p.client.segment == 'Residential' %}
     <figure class="layout house">
       <svg viewBox="0 0 90 78" aria-label="Contoh instalasi PLTS di atap rumah tinggal">
@@ -384,14 +394,21 @@
       {% else %}<div class="row"><div class="k">Rasio DC/AC</div><div class="v">{{ (s.capacity_kwp / s.capacity_kva)|num(2) }}<small>{{ fin.specific_yield|num }} kWh/kWp per tahun</small></div></div>{% endif %}
       {% if s.battery %}<div class="row"><div class="k">Baterai{% if 'battery' in cs %}<small>disuplai {{ dev }}</small>{% endif %}</div><div class="v">{{ s.battery }}</div></div>{% endif %}
     </div>
-    <div class="two mon">
+    {% if p.images and p.images.diagram %}<div class="two mon">
+      <img src="{{ pphoto(p.images.diagram, 1600, 85) }}" alt="Skema sistem">
+      <div>
+        <h3>{{ ID.diagram_title or 'Skema Sistem' }}</h3>
+        <p>{{ ID.diagram_caption }}</p>
+        <p class="note">Monitoring real-time lewat {{ s.monitoring or 'aplikasi' }}; gangguan dikirim sebagai alarm ke tim HME dan tim Anda.</p>
+      </div>
+    </div>{% else %}<div class="two mon">
       <img src="{{ photo('dash-overview.webp', 1000) }}" alt="Dashboard monitoring">
       <div>
         <h3>Sistem Pemantauan</h3>
         <p>Produksi surya, konsumsi, dan kondisi tiap inverter tampil secara real-time di web dan aplikasi. Gangguan langsung dikirim sebagai alarm ke tim HME dan tim Anda.</p>
         <p class="note">Contoh tampilan dashboard dari proyek HME lain.</p>
       </div>
-    </div>
+    </div>{% endif %}
 
 {# ---------------------------------------------------------------- energi #}
 {% elif kind == 'energi' %}
@@ -400,7 +417,7 @@
     <div class="block">
       <h3>Profil Daya pada Hari Kerja</h3>
       {{ chart_day2|safe }}
-      <p class="note">Ilustrasi hari cerah dari data tagihan Anda. Garis putus-putus = beban, area kuning = dipasok surya, garis navy = yang masih dibeli dari PLN.{% if s.battery_kwh %} Area hijau muda = kelebihan surya siang yang mengisi baterai ({{ s.battery_kwh|num }}&nbsp;kWh, kapasitas pakai 90%); area hijau tua = baterai memasok beban saat surya turun. Kelebihan di atas itu tidak terpakai (tanpa ekspor).{% endif %}</p>
+      <p class="note">Ilustrasi hari cerah dari data tagihan Anda. Garis putus-putus = beban, area kuning = dipasok surya, garis navy = yang masih dibeli dari PLN.{% if s.battery_kwh and fin.bw %} Area hijau muda = surya siang yang mengisi baterai (± {{ (fin.y1_batt_chg/365)|num }}&nbsp;kWh/hari); area hijau tua = baterai memasok beban di jam WBP {{ '%02d.00'|format(18) }}–22.00 (± {{ (fin.y1_batt_dis/365)|num }}&nbsp;kWh/hari), saat tarif PLN paling mahal.{% elif s.battery_kwh %} Area hijau muda = kelebihan surya siang yang mengisi baterai ({{ s.battery_kwh|num }}&nbsp;kWh, kapasitas pakai 90%); area hijau tua = baterai memasok beban saat surya turun. Kelebihan di atas itu tidak terpakai (tanpa ekspor).{% endif %}</p>
     </div>
     <div class="sheet">
       <div class="row"><div class="k">Tagihan PLN sekarang</div><div class="v">Rp&nbsp;{{ L.monthly_bill|short }}</div></div>
@@ -419,7 +436,8 @@
 {# ---------------------------------------------------------------- penghematan #}
 {% elif kind == 'penghematan' %}
     <h2 class="display head">Analisis Penghematan{{ ' dan Kelayakan Investasi' if pb }}</h2>
-    <div class="block">
+    {% if not L %}<p class="lead">{{ ID.load_note or 'Belum ada data rekening PLN: seluruh produksi surya dianggap terpakai di lokasi.' }} Komposisi tagihan sebelum dan sesudah PLTS kami hitung setelah rekening PLN tersedia.</p>
+    {% else %}<div class="block">
       <h3>Komposisi Listrik Tahun Pertama</h3>
       <div class="pies">
         <div><p class="pie-title">Tagihan listrik (Rupiah)</p>{{ chart_pie2|safe }}</div>
@@ -429,13 +447,13 @@
       {%- if avg_rp > f.pln_tariff_rp_kwh * 1.005 %}
       <p class="note pies-note">Persentase Rupiah lebih kecil dari persentase kWh karena PLTS menggantikan kWh siang seharga Rp&nbsp;{{ f.pln_tariff_rp_kwh|num(2) }}/kWh, lebih murah dari rata-rata tagihan Rp&nbsp;{{ avg_rp|num }}/kWh{% if ba %} yang ikut memuat tarif WBP{% endif %}.</p>
       {%- endif %}{% endif %}
-    </div>
+    </div>{% endif %}
     <h3 class="sect">Dasar Perhitungan</h3>
     <div class="calc">
-      <div><span>Produksi tahun pertama</span><b>{{ fin.y1_energy|num }} kWh</b><small>{{ T.prod_formula }}{% if f.irradiance_source %}<br>Iradiasi: {{ f.irradiance_source }}{% endif %}</small></div>
+      <div><span>Produksi tahun pertama</span><b>{{ fin.y1_energy|num }} kWh</b><small>{{ T.prod_formula }}{% if f.irradiance_source %}<br>{{ "Sumber" if f.specific_yield_kwh_kwp else "Iradiasi" }}: {{ f.irradiance_source }}{% endif %}</small></div>
       <div><span>Penghematan tahun pertama</span><b class="amber-ink">Rp&nbsp;{{ fin.y1_saving|short }}</b><small>{{ T.saving_formula }}</small></div>
-      {% if pb %}<div><span>Balik modal</span><b>{{ fin.payback|payback }}</b><small>{{ T.payback_basis }}</small></div>
-      {% else %}<div><span>Penghematan bersih {{ f.years }} tahun</span><b>Rp&nbsp;{{ fin.total_saving|short }}</b><small>Penghematan {{ f.years }} tahun Rp&nbsp;{{ fin.total_gross|short }} dikurangi O&amp;M dan penggantian Rp&nbsp;{{ fin.total_cost|short }}</small></div>{% endif %}
+      {% if pb %}<div><span>Balik modal</span><b>{{ fin.payback|payback }}</b><small>{{ T.payback_basis }}{% if fin.full %} Bila seluruh produksi terpakai: {{ fin.full.payback|payback }}.{% endif %}</small></div>
+      {% else %}<div><span>Penghematan bersih {{ f.years }} tahun</span><b>Rp&nbsp;{{ fin.total_saving|short }}</b><small>Penghematan {{ f.years }} tahun Rp&nbsp;{{ fin.total_gross|short }} dikurangi O&amp;M{{ ' dan penggantian' if fin.plan and fin.plan['items'] }} Rp&nbsp;{{ fin.total_cost|short }}</small></div>{% endif %}
     </div>
     <div class="two">
       <div>
@@ -455,10 +473,12 @@
         <table class="kv">
           <tr><td>Tarif PLN</td><td>Rp&nbsp;{{ f.pln_tariff_rp_kwh|num(2) }}/kWh{% if ID.tariff_note %}<br><span class="muted">{{ ID.tariff_note }}</span>{% endif %}</td></tr>
           <tr><td>Kenaikan tarif</td><td>{{ f.tariff_escalation_pct|num(1) }}% per tahun{% if f.escalation_range_pct %}<br><span class="muted">rentang wajar {{ f.escalation_range_pct[0]|num }}–{{ f.escalation_range_pct[1]|num }}% per tahun</span>{% endif %}</td></tr>
-          {% if fin.pr is not none %}<tr><td>Iradiasi dan performa</td><td>{{ T.psh }}&nbsp;kWh/m²/hari · PR {{ (fin.pr*100)|num }}%{% if f.irradiance_source %}<br><span class="muted">{{ f.irradiance_source }}</span>{% endif %}</td></tr>
+          {% if f.specific_yield_kwh_kwp %}<tr><td>Produksi estimasi</td><td>{{ f.specific_yield_kwh_kwp|num }}&nbsp;kWh/kWp per tahun, sudah termasuk rugi sistem{% if f.irradiance_source %}<br><span class="muted">{{ f.irradiance_source }}</span>{% endif %}</td></tr>
+          {% elif fin.pr is not none %}<tr><td>Iradiasi dan performa</td><td>{{ T.psh }}&nbsp;kWh/m²/hari · PR {{ (fin.pr*100)|num }}%{% if f.irradiance_source %}<br><span class="muted">{{ f.irradiance_source }}</span>{% endif %}</td></tr>
           {% else %}<tr><td>Jam matahari efektif</td><td>{{ f.peak_sun_hours|num(1) }} jam/hari × {{ f.operating_days }} hari</td></tr>{% endif %}
           <tr><td>Degradasi modul</td><td>{% if f.degradation_first_year_pct %}{{ f.degradation_first_year_pct|num(1) }}% tahun 1, lalu {{ f.degradation_pct|num(1) }}%/tahun{% else %}{{ f.degradation_pct|num(1) }}%/tahun{% endif %}</td></tr>
           <tr><td>Surya terpakai</td><td>{{ (fin.scr*100)|num }}% · tanpa kredit ekspor</td></tr>
+          {% if fin.bw %}<tr><td>Baterai di WBP</td><td>Tarif WBP Rp&nbsp;{{ fin.bw.wbp_rp_kwh|num(2) }}/kWh<br><span class="muted">DoD {{ (fin.bw.dod*100)|num }}% · efisiensi {{ (fin.bw.rte*100)|num }}% · {{ fin.bw.cycles|num }} siklus/tahun · turun {{ (fin.bw.deg*100)|num(1) }}%/tahun</span></td></tr>{% endif %}
           <tr><td>Biaya O&amp;M</td><td>{% if plan.om and f.get('om_rp_per_year') is not none %}Rp&nbsp;{{ plan.om|short }} per tahun{% if f.om_note %}<br><span class="muted">{{ f.om_note }}</span>{% endif %}{% elif plan.om %}{{ T.om_pct }}% {{ 'per tahun' if pb else 'nilai penawaran HME per tahun' }} · Rp&nbsp;{{ plan.om|short }}{% else %}Tidak dihitung{% endif %}</td></tr>
           {% if plan['items'] %}<tr><td>Penggantian peralatan</td><td>{% for it in plan['items'] %}{{ it.label }} · tahun {{ it.years|join(', ') }}<br><span class="muted">Rp&nbsp;{{ it.price|short }} per penggantian, harga hari ini</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>{% endif %}
         </table>
@@ -486,14 +506,22 @@
     {% set it = ID.price_items or p.price['items'] %}
     <table class="price">
       <tr><th>Uraian</th><th class="num">Harga{{ ' preliminary' if ppre }} (Rp)</th></tr>
-      <tr><td><b>{{ it[0] }}</b>{% for x in it[1:] %}<small>Termasuk {{ x[0]|lower }}{{ x[1:] }}</small>{% endfor %}</td><td class="num">{{ fin.capex|num }}</td></tr>
+      {% if p.price.breakdown %}{% for label, rp, note in p.price.breakdown %}<tr><td><b>{{ label }}</b>{% if note %}<small>{{ note }}</small>{% endif %}</td><td class="num">{{ rp|num }}</td></tr>{% endfor %}
+      {% else %}<tr><td><b>{{ it[0] }}</b>{% for x in it[1:] %}<small>Termasuk {{ x[0]|lower }}{{ x[1:] }}</small>{% endfor %}</td><td class="num">{{ fin.capex|num }}</td></tr>{% endif %}
       <tr class="sub"><td>Total{{ ' preliminary' if ppre }} sebelum PPN</td><td class="num">{{ fin.capex|num }}</td></tr>
       <tr><td>PPN {{ p.price.vat_pct }}%</td><td class="num">{{ fin.vat|num }}</td></tr>
       <tr class="grand"><td>Total{{ ' preliminary' if ppre }} termasuk PPN</td><td class="num">{{ fin.grand|num }}</td></tr>
     </table>
     {% if bos %}<p class="note">Harga lump-sum sesuai daftar material, setara Rp&nbsp;{{ fin.price_per_wp|num }} per Wp (belum PPN). <b>Tidak termasuk modul surya dan inverter</b>, yang disuplai {{ dev }}.</p>
     {% elif cs %}<p class="note">Harga lump-sum sesuai daftar material. <b>Tidak termasuk {{ cs_text }}</b>, yang disuplai {{ dev }}; HME memasang dan mengintegrasikannya ke sistem.</p>
-    {% else %}<p class="note">{% if ppre %}<b>Harga preliminary.</b> Harga final kami tetapkan setelah survei lokasi dan desain detail. {% endif %}Harga lump-sum EPC untuk sistem lengkap sesuai daftar material, setara Rp&nbsp;{{ fin.price_per_wp|num }} per Wp (belum PPN).</p>{% endif %}
+    {% else %}<p class="note">{% if ppre %}<b>Harga preliminary.</b> Harga final kami tetapkan setelah survei lokasi dan desain detail. {% endif %}Harga lump-sum EPC untuk sistem lengkap sesuai daftar material{% if p.price.breakdown %}; rincian per bagian di atas{% else %}, setara Rp&nbsp;{{ fin.price_per_wp|num }} per Wp (belum PPN){% endif %}.</p>{% endif %}
+    {% if p.price.separate %}
+    <h3 class="sect">{{ ID.separate_title or 'Item Terpisah' }}</h3>
+    <table class="price sep-items">
+      {% for x in p.price.separate %}<tr><td><b>{{ x.label }}</b>{% if x.note %}<small>{{ x.note }}</small>{% endif %}</td><td class="num">{{ x.rp|num }}<small>Rp&nbsp;{{ (x.rp * (1 + p.price.vat_pct / 100))|round|int|num }} termasuk PPN {{ p.price.vat_pct }}%</small></td></tr>{% endfor %}
+    </table>
+    <p class="note">{{ ID.separate_note or 'Item ini ditawarkan terpisah: tidak termasuk harga di atas dan tidak dihitung dalam balik modal.' }}</p>
+    {% endif %}
     {% if ID.payment_terms %}
     <h3 class="sect">Termin Pembayaran</h3>
     <div class="terms-pay">{% for step, pct, when in ID.payment_terms %}<div><span>{{ loop.index }} · {{ step }}</span><b>{{ pct }}</b><small>{{ when }}</small></div>{% endfor %}</div>
@@ -565,6 +593,46 @@
     {%- endif %}
     {% if priced and not (loop.nextitem and loop.nextitem[0] == 'boq') %}<p class="note">Harga dalam Rupiah.{% if pre %} Penawaran awal; harga final menyusul setelah survei lokasi.{% endif %}</p>
     {% elif loop.nextitem and loop.nextitem[0] != 'boq' %}<p class="note">Semua item termasuk dalam harga lump-sum.{% if bos %} Modul surya dan inverter disuplai {{ dev }} dan tidak termasuk daftar ini.{% elif cs %} {{ cs_text|capitalize }} disuplai {{ dev }} dan tidak termasuk daftar ini.{% endif %} Rincian harga per item tersedia atas permintaan.</p>{% endif %}
+
+{# ---------------------------------------------------------------- om (optional O&M packages, priced per year, outside the EPC price) #}
+{% elif kind == 'om' %}
+    {%- set OM = d.om %}
+    <h2 class="display head">Layanan Operasi dan Pemeliharaan (O&amp;M){% if OM.title %} <span class="opt-tag">{{ OM.title }}</span>{% endif %}</h2>
+    <p class="lead">{{ OM.lead or 'Setelah serah terima, PT Hexa Multi Energi dapat merawat PLTS Anda agar produksinya tetap optimal. Pilih paket sesuai kebutuhan; biaya O&M terpisah dari nilai penawaran PLTS dan dibayar per tahun.' }}</p>
+    <div class="terms-pay om-pk">{% for k in OM.packages %}<div><span>{{ k.label }}</span><b>Rp&nbsp;{{ k.price_rp|num }}</b><small>per tahun · {{ k.note }}</small></div>{% endfor %}</div>
+    <table class="data om">
+      <colgroup><col><col style="width:13mm"><col style="width:15mm">{% for k in OM.packages %}<col style="width:20mm"><col style="width:25mm">{% endfor %}</colgroup>
+      <tr><th rowspan="2">Item</th><th class="num" rowspan="2">Qty</th><th rowspan="2">Satuan</th>{% for k in OM.packages %}<th class="c" colspan="2">{{ k.label }}</th>{% endfor %}</tr>
+      <tr>{% for k in OM.packages %}<th class="num">Frekuensi</th><th class="num">Rp/tahun</th>{% endfor %}</tr>
+      {% for g in OM.groups %}
+      <tr class="secrow"><td colspan="3">{{ g.name }}</td>{% for t in g.totals %}<td></td><td class="num">{{ t|num }}</td>{% endfor %}</tr>
+      {% for name, qty, unit, freqs, funit, rps in g['items'] %}
+      <tr><td>{{ name }}</td><td class="num">{{ qty|num }}</td><td>{{ unit }}</td>{% for i in range(freqs|length) %}<td class="num">{{ freqs[i] }}× {{ funit }}</td><td class="num">{{ rps[i]|num }}</td>{% endfor %}</tr>
+      {% endfor %}{% endfor %}
+      <tr class="total"><td colspan="3">Total per tahun (sebelum PPN)</td>{% for k in OM.packages %}<td></td><td class="num">{{ k.price_rp|num }}</td>{% endfor %}</tr>
+    </table>
+    <p class="note">{% for x in OM.notes or ['Harga belum termasuk PPN dan berlaku untuk tahun pertama.'] %}{{ x }} {% endfor %}</p>
+
+{# ---------------------------------------------------------------- kesimpulan (closing comparison of the systems offered) #}
+{% elif kind == 'kesimpulan' %}
+    {%- set C = p.conclusion %}{% set B = d.base %}
+    <h2 class="display head">Kesimpulan dan Perbandingan Sistem</h2>
+    <p class="lead">{{ C.lead or 'Ringkasan semua sistem yang kami tawarkan, dihitung dengan asumsi yang sama.' }}</p>
+    <table class="data cmp concl">
+      <colgroup><col style="width:44mm">{% if B %}<col>{% endif %}{% for o in opts %}<col>{% endfor %}</colgroup>
+      <tr><th></th>{% if B %}<th class="num">{{ B.label }}<small>{{ B.note }}</small></th>{% endif %}{% for o in opts %}<th class="num">Opsi {{ o.letter }}<small>{{ o.label }}</small></th>{% endfor %}</tr>
+      <tr><td>Baterai</td>{% if B %}<td class="num">-</td>{% endif %}{% for o in opts %}<td class="num">{{ o.p.system.battery_kwh|num }} kWh</td>{% endfor %}</tr>
+      <tr><td>Backup saat PLN padam</td>{% if B %}<td class="num">{{ B.backup }}</td>{% endif %}{% for o in opts %}<td class="num">{{ o.p.id.backup or '-' }}</td>{% endfor %}</tr>
+      <tr class="sep"><td>Investasi sebelum PPN</td>{% if B %}<td class="num">Rp&nbsp;{{ B.capex|short }}</td>{% endif %}{% for o in opts %}<td class="num">Rp&nbsp;{{ o.fin.capex|short }}</td>{% endfor %}</tr>
+      <tr><td>Hemat tahun pertama</td>{% if B %}<td class="num pos">Rp&nbsp;{{ B.y1_saving|short }}</td>{% endif %}{% for o in opts %}<td class="num pos">Rp&nbsp;{{ o.fin.y1_saving|short }}</td>{% endfor %}</tr>
+      <tr><td>Biaya O&amp;M per tahun</td>{% if B %}<td class="num">Rp&nbsp;{{ B.plan.om|short }}</td>{% endif %}{% for o in opts %}<td class="num">Rp&nbsp;{{ o.fin.plan.om|short }}</td>{% endfor %}</tr>
+      <tr class="sep"><td>Balik modal</td>{% if B %}<td class="num"><b>{{ B.payback|payback }}</b></td>{% endif %}{% for o in opts %}<td class="num"><b>{{ o.fin.payback|payback }}</b></td>{% endfor %}</tr>
+      <tr><td>IRR</td>{% if B %}<td class="num">{{ (B.irr*100)|num(1) }}%</td>{% endif %}{% for o in opts %}<td class="num">{{ (o.fin.irr*100)|num(1) if o.fin.irr else '-' }}%</td>{% endfor %}</tr>
+      <tr><td>Posisi kas setelah {{ f.years }} tahun</td>{% if B %}<td class="num">Rp&nbsp;{{ B.net|short }}</td>{% endif %}{% for o in opts %}<td class="num">Rp&nbsp;{{ o.fin.net|short }}</td>{% endfor %}</tr>
+    </table>
+    {% if C.points %}<h3 class="sect">Kesimpulan</h3>
+    <ol class="implic">{% for x in C.points %}<li>{{ x }}</li>{% endfor %}</ol>{% endif %}
+    <p class="note">Semua angka memakai asumsi yang sama: {{ T.line }}. Harga belum termasuk PPN.</p>
 
 {# ---------------------------------------------------------------- garansi #}
 {% elif kind == 'garansi' %}

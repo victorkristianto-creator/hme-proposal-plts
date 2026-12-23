@@ -71,9 +71,9 @@ def images(path):
     return out
 
 
-def read(path):
+def read(path, sheet=None):
     wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
-    for ws in wb.worksheets:
+    for ws in ([wb[sheet]] if sheet else wb.worksheets):
         rows = [list(r) for r in ws.iter_rows(values_only=True)]
         h, cols = find_header(rows)
         if h is not None:
@@ -144,7 +144,7 @@ def read(path):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    res = read(sys.argv[1])
+    res = read(sys.argv[1], sys.argv[sys.argv.index("--sheet") + 1] if "--sheet" in sys.argv else None)
     if "--images" in sys.argv:
         dest = Path(sys.argv[sys.argv.index("--images") + 1])
         dest.mkdir(parents=True, exist_ok=True)

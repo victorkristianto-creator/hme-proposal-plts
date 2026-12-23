@@ -87,8 +87,8 @@ Payback, IRR, NPV, ROI, sensitivitas, dan grafik kas memakai arus bersih; paybac
 | `degradation_first_year_pct` / `degradation_pct` | 1 / 0,4 | sesuai datasheet modul N-type; berlaku mulai tahun 1 |
 | `om_pct_of_capex` | 1 | % investasi per tahun |
 | `om_rp_per_year` (+ `om_note`) | — | O&M tetap dalam Rupiah per tahun; bila diisi, menggantikan `om_pct_of_capex` dan ditulis sebagai Rupiah |
-| `inverter_replacement_years` | [12] | daftar tahun; tidak ada = tanpa penggantian |
-| `battery_replacement_years` | [10, 20] | hanya bila `system.battery_kwh` |
+| `inverter_replacement_years` | [] | **default tanpa penggantian** (semua segmen, keputusan user 30-11-2026); isi daftar tahun (mis. [12]) hanya bila diminta |
+| `battery_replacement_years` | [] | sama: default tanpa penggantian; isi (mis. [15]) hanya bila diminta, dan hanya berlaku bila `system.battery_kwh` |
 | `system.inverter.price_rp` | dari BOQ | jumlah baris inverter; kosong → 10% investasi + peringatan |
 | `system.battery_price_rp` | dari BOQ | baris baterai; kosong → 25% investasi + peringatan |
 
@@ -125,9 +125,9 @@ Tanpa profil perusahaan, profil beban, analisis penghematan, proyeksi 25 tahun, 
 Input: `load.monthly_kwh` (atau tagihan Rp) + `work_hours [0, 24]`; tarif R1 + PBJT (mis. Rp 1.444,70 × 1,1 = Rp 1.589,17);
 sistem hybrid isi `system.battery` (teks), `system.battery_kwh`, dan `system.battery_price_rp` — surplus siang yang masuk baterai ikut dihitung hemat
 (maks. 90% kapasitas per hari, efisiensi bolak-balik 90%, simulasi per tipe hari). Tanpa gambar layout, halaman Spesifikasi menampilkan foto rumah.
-Asumsi biaya rumah (default `assemble.py` untuk proyek baru bila input tidak menyebutnya): `om_pct_of_capex` 0,5 dan
-`battery_replacement_years` [15] (± 6.000 siklus ≈ 16 tahun pada 1 siklus/hari; O&M rumah lebih ringan dari pabrik). Segmen lain tetap memakai
-default `_base` (O&M 1%, baterai tahun 10 dan 20). Isi `financial.om_pct_of_capex` / `battery_replacement_years` di inputs.json untuk menimpa.
+Asumsi biaya rumah (default `assemble.py` untuk proyek baru bila input tidak menyebutnya): `om_pct_of_capex` 0,5 (O&M rumah lebih ringan dari pabrik).
+Segmen lain memakai default `_base` (O&M 1%). Semua segmen: tanpa biaya penggantian inverter/baterai di proyeksi. Isi `financial.om_pct_of_capex` /
+`inverter_replacement_years` / `battery_replacement_years` di inputs.json untuk menimpa.
 Agent: `/buat-proposal-residensial` (mode lengkap = default). Contoh: `projects/contoh-rumah`.
 
 ## Penawaran Awal (preliminary)
@@ -140,6 +140,45 @@ Halaman: Cover · (Profil Perusahaan, kecuali Residential) · Ringkasan Penawara
 `id.price_scope` mengganti "material dan instalasi" di kalimat cover. Termin `id.payment_terms` tampil di Ringkasan Penawaran Awal.
 Agent: `/buat-proposal-residensial` (mode penawaran awal, bila diminta). Contoh: `projects/contoh-rumah-awal`.
 
+## Tanpa Rekening dan Tanpa Data Beban
+
+Format standar lengkap (balik modal, BOQ tanpa harga) tetap bisa dibuat tanpa `pln_bills` dan `load` bila `financial.pln_tariff_rp_kwh` diisi:
+seluruh produksi surya dianggap terpakai di lokasi (beban siang pabrik > produksi PLTS). Halaman Profil Beban tidak muncul, donat tagihan
+di Analisis Penghematan diganti kalimat `id.load_note`. Pakai `price.preliminary: true` bila harga masih prelim.
+
+## Paket O&M Opsional (`om`)
+
+`om: {packages: [{label, price_rp, note}], groups: [{name, totals: [Rp per paket], items: [[item, qty, satuan, [frekuensi per paket], satuan frekuensi, [Rp per paket]]]}], lead?, notes?}`
+= halaman "Layanan O&M": paket berdampingan dengan rincian per item. Muncul di penawaran awal (setelah Spesifikasi/BOQ) dan standar (setelah Garansi).
+Biaya paket terpisah dari `price.total` dan tidak masuk perhitungan finansial (O&M di proyeksi tetap `om_pct_of_capex`/`om_rp_per_year`).
+
+`om` boleh berupa daftar blok (satu halaman per blok, `title` tampil sebagai label), mis. O&M BESS 500 kWh dan 1.000 kWh. Di proposal multi-opsi halaman O&M muncul setelah Garansi.
+
+## Baterai Diisi Surya, Dipakai di WBP (`financial.battery_wbp`)
+
+`battery_wbp: {wbp_rp_kwh, dod_pct 95, rte_pct 90, deg_pct 1.4, cycles_per_year 365}` + `system.battery_kwh`: tiap hari baterai diisi dari
+produksi surya siang (kWh itu tidak lagi dihemat pada tarif LWBP) lalu dilepas di WBP 18.00–22.00. Hemat tambahan per tahun =
+kWh keluar × tarif WBP − kWh masuk × tarif LWBP; kapasitas turun linear `deg_pct`/tahun. Tampil di Ringkasan (baris Baterai), Asumsi,
+Dasar Perhitungan, dan Perbandingan Opsi.
+
+`price.separate: [{label, rp, note}]` = item yang ditawarkan terpisah (mis. sistem ballast): tabel sendiri di halaman Penawaran Harga, di luar `price.total` dan di luar balik modal. `id.separate_title` / `id.separate_note` mengganti judul dan catatannya.
+
+`load.saturday_share` (0–1, dengan `load.hourly_kw`) = porsi Sabtu yang masuk penuh seperti Senin; sisanya dihitung seperti Minggu (mis. 0,5 = 26 Sabtu masuk, 26 libur). Isi `hourly_kw.Sat` dengan rata-rata keduanya agar total kWh benar.
+
+`financial.show_full_use: true` = tampilkan skenario kedua "seluruh produksi terpakai" (balik modal, hemat/bulan, IRR) di Ringkasan dan Dasar Perhitungan, di samping hasil simulasi beban. Hanya muncul bila produksi terpakai < 99,5%.
+
+`id.surveyed: true` = lokasi sudah disurvei: keterangan layout menjadi "Layout final dikonfirmasi pada desain detail." (tanpa "setelah survei").
+
+`images.diagram` (+ `id.diagram_title`, `id.diagram_caption`) = skema sistem di bawah tabel Spesifikasi, menggantikan blok contoh dashboard; layout atap tetap di `images.layout`.
+
+`price.breakdown` juga dipakai di halaman Penawaran Harga dan Perbandingan Opsi (mis. PLTS dan BESS terpisah, lalu total).
+
+## Kesimpulan (`conclusion`, multi-opsi)
+
+`conclusion: {lead, baseline: {label, note, price_rp, om_rp_per_year, backup}, points: [...]}` = halaman "Kesimpulan dan Perbandingan Sistem"
+sebelum datasheet: tabel baseline (sistem yang sama tanpa baterai, dihitung ulang) + semua opsi (baterai, backup = `options[].id.backup`,
+investasi, hemat, O&M, balik modal, IRR, posisi kas 25 tahun), lalu poin kesimpulan.
+
 ## Sebagian Material Disuplai Klien (tanpa balik modal)
 
 Untuk penawaran yang modul surya, inverter, atau baterainya disuplai klien sendiri, sehingga harga HME bukan nilai investasi seluruh sistem.
@@ -149,8 +188,9 @@ Untuk penawaran yang modul surya, inverter, atau baterainya disuplai klien sendi
 | `system.client_supplied: ["panel", "battery"]` (pilihan: `panel`, `inverter`, `battery`) | Cover dan Spesifikasi menulis "disuplai <klien>"; modul klien tidak diberi label Tier-1; catatan harga, BOQ, dan Lingkup menyebut barang yang tidak termasuk |
 | `financial.show_payback: false` | Tanpa balik modal, IRR, ROI, dan LCOE. Ringkasan, grafik, dan Proyeksi memakai penghematan bersih kumulatif mulai dari nol; judul halaman "Proyeksi Penghematan"; O&M ditulis "% nilai penawaran HME" |
 | `id.load_note` | Baris "Sumber data beban" di Analisis Profil Energi (mis. rata-rata PLN Mobile) |
+| `load.estimated: true` | Belum ada rekening (mis. rumah baru): Ringkasan menulis `id.load_note` dan "Dengan estimasi itu, tagihan PLN bulanan turun dari …". Contoh: AC malam lewat `load.hourly_kw` |
 
-Barang dari klien tidak ikut di BOQ. Isi `battery_replacement_years: []` bila harga baterai klien tidak diketahui, dan sebutkan di laporan.
+Barang dari klien tidak ikut di BOQ.
 
 ## Versi Developer (BOS)
 
@@ -189,4 +229,4 @@ datasheet semua opsi (tiap file sekali) · Terima Kasih. `load.saturday_hours: [
 ## Ukuran File
 
 Default `build.py` = PDF ringan untuk Chrome/Edge: halaman datasheet sebagai JPEG (`DS_DPI` 150), gambar lain dibatasi `IMG_DPI` 140,
-font di-subset, `garbage=4`. `py build.py projects/<id> --full` = datasheet vektor dan gambar apa adanya (untuk percetakan).
+font apa adanya dari Chrome (tanpa subset_fonts PyMuPDF, yang membuang tabel cmap/post sehingga Adobe menolak font), `garbage=4`. Default sejak 30-11-2026: setelah itu setiap halaman dirender ulang jadi satu JPEG 150 dpi (`flatten_pages`) supaya Adobe tidak rewel; `--teks` = berhenti di versi teks ringan. `py build.py projects/<id> --full` = datasheet vektor dan gambar apa adanya (untuk percetakan).

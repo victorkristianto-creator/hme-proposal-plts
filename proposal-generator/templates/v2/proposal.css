@@ -1,7 +1,15 @@
 /* HME proposal v2 · A4 portrait · Bahasa Indonesia
    Tokens taken 1:1 from Company Profile 2026 (adedian.github.io/company-profile) */
-@font-face { font-family: "Bricolage"; src: url("../../assets/fonts/bricolage-wdth.woff2") format("woff2"); font-weight: 200 800; font-stretch: 75% 100%; }
-@font-face { font-family: "Figtree"; src: url("../../assets/fonts/figtree.woff2") format("woff2"); font-weight: 300 900; }
+@font-face { font-family: "Bricolage"; src: url("../../assets/fonts/static/bricolage-500.ttf") format("truetype"); font-weight: 500; }
+@font-face { font-family: "Bricolage"; src: url("../../assets/fonts/static/bricolage-600.ttf") format("truetype"); font-weight: 600; }
+@font-face { font-family: "Bricolage"; src: url("../../assets/fonts/static/bricolage-700.ttf") format("truetype"); font-weight: 700; }
+@font-face { font-family: "Bricolage"; src: url("../../assets/fonts/static/bricolage-800.ttf") format("truetype"); font-weight: 800; }
+@font-face { font-family: "Figtree"; src: url("../../assets/fonts/static/figtree-300.ttf") format("truetype"); font-weight: 300; }
+@font-face { font-family: "Figtree"; src: url("../../assets/fonts/static/figtree-400.ttf") format("truetype"); font-weight: 400; }
+@font-face { font-family: "Figtree"; src: url("../../assets/fonts/static/figtree-500.ttf") format("truetype"); font-weight: 500; }
+@font-face { font-family: "Figtree"; src: url("../../assets/fonts/static/figtree-600.ttf") format("truetype"); font-weight: 600; }
+@font-face { font-family: "Figtree"; src: url("../../assets/fonts/static/figtree-700.ttf") format("truetype"); font-weight: 700; }
+@font-face { font-family: "Figtree"; src: url("../../assets/fonts/static/figtree-800.ttf") format("truetype"); font-weight: 800; }
 
 :root {
   --bg: #F3F7FB; --surface: #FFFFFF; --soft: #E7F0F7;
@@ -188,7 +196,7 @@ table.data .neg { color: var(--navy); } table.data .pos { color: var(--accent-in
 .logos div { border-right: .25mm solid var(--line); border-bottom: .25mm solid var(--line); display: flex; align-items: center; justify-content: center; }
 .logos img { max-width: 78%; max-height: 72%; object-fit: contain; }
 .logos.clients { grid-template-columns: repeat(5, 1fr); grid-auto-rows: 15mm; }
-.logos.brands { grid-template-columns: repeat(6, 1fr); grid-auto-rows: 13mm; }
+.logos.brands { grid-template-columns: repeat(7, 1fr); grid-auto-rows: 13mm; }
 .logos.brands img { max-height: 46%; max-width: 72%; }
 .logos.brands img.sq { max-height: 74%; }
 .logos-block h3.sect { margin-top: 5mm; }
@@ -378,3 +386,10 @@ table.cmp tr.sep td { border-top: .4mm solid var(--navy-deep); }
 table.cmp.n3 { font-size: 8.5pt; margin-top: 4mm; }
 table.cmp.n3 td { padding: 1.45mm 1.6mm; }
 table.cmp.n3 col:first-child { width: 46mm !important; }
+/* O&M packages page (optional, p.om) */
+.om-pk { grid-template-columns: repeat(2, 1fr); margin: 2mm 0 5mm; }
+table.om tr.secrow td { font-family: var(--f-display); font-weight: 700; color: var(--navy-deep); font-size: 9pt; padding-top: 2.4mm; border-bottom: .4mm solid var(--navy-deep); }
+table.om th.c { border-bottom: .25mm solid var(--line); }
+table.om td:nth-child(n+4) { white-space: nowrap; }
+table.cmp.concl { font-size: 8.2pt; margin-top: 3mm; }
+table.cmp.concl td, table.cmp.concl th { padding: 1.5mm 1.4mm; }

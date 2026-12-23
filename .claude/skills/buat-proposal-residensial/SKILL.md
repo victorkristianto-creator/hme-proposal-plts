@@ -55,7 +55,7 @@ Tanggal = hari ini (format Indonesia). Revisi "00" (naikkan bila versi sebelumny
 - "Exclude pengiriman" / franco: kurangi baris Delivery/Logistik dari total dan sebutkan franco di catatan (mode awal: `id.prelim_notes`).
 - Kenaikan/diskon persen ("up 30%"): kalikan harga sebelum PPN, bulatkan ke rupiah. Sebut harga lama → baru di laporan.
 - Ongkos kirim/asuransi ke lokasi: `price.breakdown: [["Material dan instalasi", <rp>, ""], ["Ongkos kirim & asuransi", <rp>, "Surabaya – <Kota>"]]`, `price.total` = jumlahnya.
-- `system.inverter.price_rp` dan `system.battery_price_rp` dari BOQ (dipakai untuk penggantian di proyeksi 25 tahun).
+- `system.inverter.price_rp` dan `system.battery_price_rp` dari BOQ (tetap diisi; dipakai hanya bila user minta biaya penggantian di proyeksi).
 - Termin: `id.payment_terms` (4 baris `[langkah, "40%", kapan]`, jumlah 100%). Tanpa isian → termin standar _base (30/45/20/5).
 
 ## 3. Tulis inputs.json
@@ -92,7 +92,7 @@ Tanggal = hari ini (format Indonesia). Revisi "00" (naikkan bila versi sebelumny
   Lampirkan modul (hanya bila tipe sama persis), inverter, dan baterai. Datasheet baru dari user → salin ke subfolder merek yang sesuai. Tidak ketemu → lewati dan sebut di laporan.
 - Beberapa opsi untuk satu klien dalam **satu** proposal ("1 proposal 2 opsi"): `options: [{label, system, price, boq, images, financial, id}, ...]`; tingkat atas diisi opsi pertama. Hasilnya: Cover · Perbandingan Opsi (`id.options_lead`, `id.options_notes`) · Ringkasan/Spesifikasi/Harga/BOQ per opsi · Garansi · Datasheet. Lihat TEMPLATE.md.
 - Kantor buka setengah hari Sabtu: `load.saturday_hours: [7, 12]`. Harga disebut preliminary tapi hemat tetap dihitung: `price.preliminary: true`. Nama penerima di cover: `client.attention` (mis. "Pak Budi" → "u.p. Pak Budi").
-- Tanpa biaya ganti inverter/baterai di proyeksi (bila user minta): `financial.inverter_replacement_years: []`, `battery_replacement_years: []`.
+- Proyeksi 25 tahun **tanpa biaya ganti inverter/baterai** (default semua skill proposal, dari `_base`). Hanya bila user minta ada penggantian: isi `financial.inverter_replacement_years` (mis. [12]) / `battery_replacement_years` (mis. [15]).
 - Mode penawaran awal: tambah `meta.preliminary: true`, ganti `id` dengan `included`, `next_steps`, `prelim_notes`; tanpa `load` dan `financial`.
 
 ## 4. Rakit, build, cek
@@ -102,7 +102,7 @@ py -I -X utf8 .claude/skills/buat-proposal-cni/scripts/assemble.py proposal-gene
 py proposal-generator/build.py projects/<id>
 ```
 
-**Ukuran file.** Klien membuka PDF di Chrome/Edge (Windows 10+), jadi `build.py` langsung membuat versi ringan: halaman datasheet ditempel sebagai JPEG 150 dpi, semua gambar dibatasi 140 dpi, font di-subset. Foto/layout mentah dari user (PNG/JPG besar, tangkapan 3D) tidak perlu dikompres sendiri: salin ke `projects/<id>/img/`, generator memperkecilnya. Target ≤ 3–4 MB untuk ± 15–20 halaman; lebih besar → cari gambar atau datasheet yang berat. `--full` (datasheet vektor, gambar asli) hanya bila user minta untuk cetak. Sebut ukuran PDF di laporan.
+**Format dan ukuran file.** Default `build.py`: **setiap halaman jadi satu gambar JPEG 150 dpi** (tanpa font/vektor), supaya PDF terbuka mulus di Adobe Reader dan laptop lemah. Konsekuensinya teks tidak bisa dipilih atau dicari. `--teks` = versi teks ringan (datasheet JPEG 150 dpi, gambar dibatasi 140 dpi, font apa adanya dari Chrome; jangan di-subset ulang karena Adobe menolak font tanpa tabel cmap/post), hanya bila user minta teks bisa disalin. Foto/layout mentah dari user (PNG/JPG besar, tangkapan 3D) tidak perlu dikompres sendiri: salin ke `projects/<id>/img/`, generator memperkecilnya. Target ≤ 3–4 MB untuk ± 15–20 halaman; lebih besar → cari gambar atau datasheet yang berat. `--full` (datasheet vektor, gambar asli) hanya bila user minta untuk cetak. Sebut ukuran PDF di laporan.
 
 Selesaikan peringatan (`! …`). Lalu **lihat** PNG di `proposal-generator/output/.check/<id>/` dengan Read, minimal halaman 1–4 dan Garansi:
 - urutan halaman sesuai mode, tidak ada `OVERFLOW?`, tidak ada "None"/"{kota}";

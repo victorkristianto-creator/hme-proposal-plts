@@ -196,27 +196,42 @@ def load_analysis(p, y1_energy):
         sys.exit("Profil beban tidak valid: tidak ada jam operasi (load.work_hours) dan beban di luar jam operasi "
                  "(load.base_load_pct) 0%, jadi beban per jam tidak bisa dihitung. Isi jam operasi atau beban dasar.")
     L = week_kwh / (work_h + base * off_h)
+    hk = ld.get("hourly_kw")  # measured hourly load per weekday (e.g. PQA), {Mon..Sun: [24 kW]}; rescaled to the bills
+    hourly = None
+    if hk:
+        scale_h = week_kwh / sum(sum(hk[d]) for d in DAYS)
+        hourly = {d: [v * scale_h for v in hk[d]] for d in DAYS}
+        # every full operating day (a hotel runs 7 days); a short Saturday (load.saturday_hours) is left out
+        wk = [d for d in DAYS if d in workdays and not (d == "Sat" and (sat or ld.get("saturday_share") is not None))] or DAYS
+        avg_day = [sum(hourly[d][h] for d in wk) / len(wk) for h in range(24)]
+        L = sum(avg_day[8:16]) / 8  # average load in the solar hours of a working day
     kva = p["system"].get("capacity_kva")
-    batt = p["system"].get("battery_kwh") or 0
+    # with financial.battery_wbp the battery is dedicated to shifting PV into the WBP block (counted in simulate)
+    batt = 0 if p["financial"].get("battery_wbp") else (p["system"].get("battery_kwh") or 0)
     pv_day = y1_energy / 365
     day_pv = [(share, pv_hourly(pv_day * factor, kva)) for _, share, factor in PV_DAY_TYPES]
 
     profile = {}
     used = pv = load = 0.0  # per average day
+    sat_share = ld.get("saturday_share")  # share of Saturdays worked like Monday; the rest run like Sunday
     for d in DAYS:
-        load_h = [L if is_work(d, h) else L * base for h in range(24)]
-        load_tot = sum(load_h)
-        for share, pv_h in day_pv:
-            direct = sum(min(l, v) for l, v in zip(load_h, pv_h))
-            pv_tot = sum(pv_h)
-            u = direct
-            if batt:  # surplus of the day is stored (usable capacity), comes back at the round-trip efficiency, only up to the evening load
-                stored = min(pv_tot - direct, batt * BATT_USABLE)
-                u += max(min(stored * BATT_RT_EFF, load_tot - direct), 0.0)
-            w = share / 7
-            used += w * u
-            pv += w * pv_tot
-            load += w * load_tot
+        load_h = hourly[d] if hourly else [L if is_work(d, h) else L * base for h in range(24)]
+        variants = [(load_h, 1.0)]
+        if hourly and d == "Sat" and sat_share is not None:
+            variants = [(hourly["Mon"], sat_share), (hourly["Sun"], 1 - sat_share)]
+        for vh, vw in variants:
+            load_tot = sum(vh)
+            for share, pv_h in day_pv:
+                direct = sum(min(l, v) for l, v in zip(vh, pv_h))
+                pv_tot = sum(pv_h)
+                u = direct
+                if batt:  # surplus of the day is stored (usable capacity), comes back at the round-trip efficiency, only up to the evening load
+                    stored = min(pv_tot - direct, batt * BATT_USABLE)
+                    u += max(min(stored * BATT_RT_EFF, load_tot - direct), 0.0)
+                w = share * vw / 7
+                used += w * u
+                pv += w * pv_tot
+                load += w * load_tot
         profile[d] = list(zip(load_h, day_pv[0][1]))  # charts show the clear day
     scr = used / pv if pv else 0  # share of (inverter-limited) PV production used on site
     # Clipping at the inverter is treated like any other performance-ratio loss: energy and savings
@@ -234,9 +249,10 @@ def load_analysis(p, y1_energy):
         used_month=used_month, pv_month=y1_energy / 12,
         bill_after=monthly_bill - used_month * tariff,
         bill_saving=used_month * tariff,
-        day_work=profile[workdays[0]] if workdays else None,
+        day_work=(list(zip(avg_day, day_pv[0][1])) if hourly else profile[workdays[0]]) if workdays else None,
         day_off=profile[off_day] if off_day else None, off_day=off_day,
         day_sat=profile["Sat"] if "Sat" in workdays else None,
+        hourly=bool(hourly), hourly_note=ld.get("hourly_note", ""),
     )
 
 
@@ -303,6 +319,20 @@ def battery_dispatch(load, pv, batt_kwh, dt):
     return charge, dis
 
 
+def wbp_dispatch(load, pv, chg_kwh, dis_kwh, per, charge_hours=(9, 15)):
+    """Battery for the WBP mode chart: charge_kWh taken from solar in proportion to the PV curve between
+    charge_hours, dis_kWh given back evenly over the WBP block (capped at the load). Returns (charge_kw, discharge_kw)."""
+    n = len(load)
+    a, b = charge_hours
+    win = [k for k in range(n) if a <= k / per < b]
+    pv_win = sum(pv[k] for k in win) / per or 1.0
+    charge = [pv[k] * chg_kwh / pv_win if k in win else 0.0 for k in range(n)]
+    w0, w1 = WBP_HOURS
+    rate = dis_kwh / (w1 - w0)
+    dis = [min(rate, load[k]) if w0 <= k / per < w1 else 0.0 for k in range(n)]
+    return charge, dis
+
+
 def battery_layers(X, Y, xs, load, solar, charge, dis):
     """SVG pieces for the battery: green band above the load while it charges, green area on top of the solar
     it adds to while it discharges, each with a direct label."""
@@ -341,7 +371,11 @@ def chart_bill_day_v2(ba, fin, w=680, h=250):
     hours = [k / per for k in range(n + 1)]
     ld = fin.get("load")
     shaped = shaped_load(ld)
-    if shaped:  # operating hours were given: draw the working-day load the savings are computed on
+    hourly = bool(ld and ld.get("hourly"))
+    if hourly:  # measured load profile (PQA): average working day, linear between hour midpoints
+        hv = [l for l, _ in ld["day_work"]]
+        load = [hv[math.floor(t - 0.5) % 24] * (1 - ((t - 0.5) % 1)) + hv[(math.floor(t - 0.5) + 1) % 24] * ((t - 0.5) % 1) for t in hours]
+    elif shaped:  # operating hours were given: draw the working-day load the savings are computed on
         ws, we = ld["work_hours"]
         off_kw = ld["load_kw"] * ld["base_pct"] / 100
         load = [ld["load_kw"] if ws <= t < we else off_kw for t in hours]
@@ -386,7 +420,11 @@ def chart_bill_day_v2(ba, fin, w=680, h=250):
     out += battery_labels(X, Y, hours, load, solar, charge, dis)
     k = int(7.5 * per)
     out.append(f'<text x="{X(hours[k]) - 10:.1f}" y="{Y(grid[k]) + 4:.1f}" text-anchor="end" class="lbl grid-l">Dari PLN</text>')
-    if shaped:
+    if hourly:
+        k_lo, k_hi = min(range(24), key=lambda i: hv[i]), max(range(24), key=lambda i: hv[i])
+        out.append(f'<text x="{X(2.5):.1f}" y="{Y(max(hv[0:6])) - 9:.1f}" text-anchor="middle" class="lbl load-l">Terendah ± {fnum(hv[k_lo])} kW</text>')
+        out.append(f'<text x="{X(k_hi + 0.5):.1f}" y="{Y(hv[k_hi]) - 9:.1f}" text-anchor="middle" class="lbl load-l">Puncak ± {fnum(hv[k_hi])} kW</text>')
+    elif shaped:
         out.append(f'<text x="{X(3):.1f}" y="{Y(off_kw) - 9:.1f}" text-anchor="middle" class="lbl load-l">Di luar jam kerja ± {fnum(off_kw)} kW</text>')
         out.append(f'<text x="{X((we + 24) / 2):.1f}" y="{Y(off_kw) - 9:.1f}" text-anchor="middle" class="lbl load-l">± {fnum(off_kw)} kW</text>')
         out.append(f'<text x="{X(ws + 1.5):.1f}" y="{Y(ld["load_kw"]) - 9:.1f}" text-anchor="middle" class="lbl load-l">Jam kerja ± {fnum(ld["load_kw"])} kW</text>')
@@ -436,7 +474,10 @@ def describe_days_id(workdays):
 # ---------------------------------------------------------------- finance
 def specific_yield_of(f):
     """kWh/kWp/yr before degradation: sun hours × operating days × performance ratio.
-    A project without `performance_ratio` is treated as PR 1.0, which reproduces the legacy formula."""
+    A project without `performance_ratio` is treated as PR 1.0, which reproduces the legacy formula.
+    `specific_yield_kwh_kwp` (e.g. the estimate of the design app, PVGIS) replaces the formula; its losses are already in it."""
+    if f.get("specific_yield_kwh_kwp"):
+        return f["specific_yield_kwh_kwp"]
     return f["peak_sun_hours"] * f["operating_days"] * f.get("performance_ratio", 1.0)
 
 
@@ -479,6 +520,19 @@ def payback_of(rows):
     return None, None
 
 
+def battery_wbp(p):
+    """financial.battery_wbp = {wbp_rp_kwh, dod_pct, rte_pct, deg_pct, cycles_per_year}: the battery is charged from PV
+    during the day and discharged in the PLN peak block (WBP), one cycle a day. Year-1 discharge = kWh × DoD × RTE ×
+    cycles × (1 − deg), degrading linearly. None when the project has no battery or no such block."""
+    bw, kwh = p["financial"].get("battery_wbp"), p["system"].get("battery_kwh")
+    if not bw or not kwh:
+        return None
+    dod, rte = bw.get("dod_pct", 95) / 100, bw.get("rte_pct", 90) / 100
+    cyc = bw.get("cycles_per_year", p["financial"].get("operating_days", 365))
+    return dict(wbp_rp_kwh=bw["wbp_rp_kwh"], dod=dod, rte=rte, deg=bw.get("deg_pct", 1.4) / 100, cycles=cyc,
+                dis_y1=kwh * dod * rte * cyc)
+
+
 def simulate(p, escalation_pct=None, scr=1.0):
     """25-year cash flow. Per year: production (first-year degradation applies from year 1, the yearly rate
     after), energy used on site, gross saving (used × tariff), cost (O&M + replacements) and net saving."""
@@ -491,6 +545,7 @@ def simulate(p, escalation_pct=None, scr=1.0):
         for y in it["years"]:
             repl[y] = repl.get(y, 0.0) + it["price"]
     sy = specific_yield_of(f)  # kWh/kWp/yr
+    bw = battery_wbp(p)
     rows, energy, cum = [], s["capacity_kwp"] * sy, -capex
     for y in range(1, f["years"] + 1):
         deg = f.get("degradation_first_year_pct", 0) if y == 1 else f["degradation_pct"]
@@ -498,12 +553,21 @@ def simulate(p, escalation_pct=None, scr=1.0):
         tariff = f["pln_tariff_rp_kwh"] * (1 + esc) ** (y - 1)
         used = energy * scr
         gross = used * tariff
+        b_dis = b_chg = b_gain = 0.0
+        if bw:  # battery charged from PV by day (those kWh no longer replace LWBP) and discharged in the WBP block
+            b_dis = bw["dis_y1"] * max(0.0, 1 - bw["deg"] * y)
+            b_chg = min(b_dis / bw["rte"], used)
+            b_dis = b_chg * bw["rte"]
+            wbp_tariff = bw["wbp_rp_kwh"] * (1 + esc) ** (y - 1)
+            b_gain = b_dis * wbp_tariff - b_chg * tariff
+            gross += b_gain
         cost = plan["om"] + repl.get(y, 0.0)
         saving = gross - cost  # net
         prev = cum
         cum += saving
         rows.append(dict(year=y, deg=deg, energy=energy, used=used, tariff=tariff, gross=gross, cost=cost,
-                         om=plan["om"], repl=repl.get(y, 0.0), saving=saving, cum=cum, prev=prev))
+                         om=plan["om"], repl=repl.get(y, 0.0), saving=saving, cum=cum, prev=prev,
+                         batt_dis=b_dis, batt_chg=b_chg, batt_gain=b_gain))
     return rows, payback_of(rows)[0], sy
 
 
@@ -566,7 +630,11 @@ def describe_assumptions(p, fin):
     psh, days = f["peak_sun_hours"], f["operating_days"]
     t = {"psh": fdec(psh), "om_pct": fpct(om)}
     t["tariff"] = f"tarif PLN Rp{NB}{fnum(f['pln_tariff_rp_kwh'], 2)}/kWh " + (f"naik {fpct(esc)}%/tahun" if esc else "tetap (tanpa kenaikan)")
-    t["sun"] = f"iradiasi {fdec(psh)}{NB}kWh/m²/hari × PR {fpct(pr * 100)}%" if pr is not None else f"{fdec(psh)} jam matahari efektif/hari"
+    ys = f.get("specific_yield_kwh_kwp")
+    if ys:
+        t["sun"] = f"produksi estimasi {fnum(ys)}{NB}kWh/kWp/tahun"
+    else:
+        t["sun"] = f"iradiasi {fdec(psh)}{NB}kWh/m²/hari × PR {fpct(pr * 100)}%" if pr is not None else f"{fdec(psh)} jam matahari efektif/hari"
     t["deg"] = f"degradasi modul {fpct(d1)}% tahun 1, lalu {fpct(d)}%/tahun" if d1 else f"degradasi modul {fpct(d)}%/tahun"
     capex_word = "investasi" if fin.get("show_payback", True) else "nilai penawaran"
     if om_rp is not None:  # fixed amount: say the Rupiah, not a percentage
@@ -579,7 +647,9 @@ def describe_assumptions(p, fin):
     t["repl"] = ("penggantian " + "; ".join(repl)) if repl else ""
     t["line"] = " · ".join(x for x in (t["tariff"], t["sun"], t["deg"], t["om"], t["repl"]) if x)
     kwp = fkwp(s["capacity_kwp"])
-    if pr is not None:
+    if ys:
+        formula = f"{kwp}{NB}kWp × {fnum(ys)}{NB}kWh/kWp/tahun (estimasi simulasi)"
+    elif pr is not None:
         formula = f"{kwp}{NB}kWp × {fdec(psh)}{NB}kWh/m²/hari × {days} hari × PR {fpct(pr * 100)}%"
     else:
         formula = f"{kwp}{NB}kWp × {fdec(psh)} jam × {days} hari"
@@ -587,6 +657,13 @@ def describe_assumptions(p, fin):
         formula += f" × (1 − {fpct(d1)}%)"
     t["prod_formula"] = formula
     used = f"{fnum(fin['y1_used'])}{NB}kWh terpakai × Rp{NB}{fnum(f['pln_tariff_rp_kwh'], 2)}/kWh"
+    bw = battery_wbp(p)
+    if bw:  # PV kWh routed through the battery are valued at WBP instead of LWBP
+        used += (f"; baterai {fnum(fin['y1_batt_dis'])}{NB}kWh/tahun ke WBP × Rp{NB}{fnum(bw['wbp_rp_kwh'], 2)}/kWh, "
+                 f"diisi {fnum(fin['y1_batt_chg'])}{NB}kWh surya (tidak lagi dihemat di LWBP)")
+        t["batt"] = (f"baterai diisi surya siang dan dipakai di WBP {WBP_HOURS[0]:02d}.00–{WBP_HOURS[1]:02d}.00, DoD {fpct(bw['dod'] * 100)}%, "
+                     f"efisiensi bolak-balik {fpct(bw['rte'] * 100)}%, {fnum(bw['cycles'])} siklus/tahun, kapasitas turun {fpct(bw['deg'] * 100)}%/tahun")
+        t["line"] += " · " + t["batt"]
     t["saving_formula"] = used + ("; " + nb(f"sebelum biaya O&M Rp {fshort_id(plan['om'])}/tahun") if plan["om"] else "")
     deg_short = f"degradasi {fpct(d1)}% lalu {fpct(d)}%/tahun" if d1 else f"degradasi {fpct(d)}%/tahun"
     basis = ["tarif naik " + fpct(esc) + "%/tahun" if esc else "tarif tetap", deg_short]
@@ -622,6 +699,11 @@ def finance(p):
         sens.append(dict(esc=e, payback=pb2, net=r2[-1]["cum"], saving=r2[-1]["cum"] + capex, current=e == f["tariff_escalation_pct"]))
     for r in rows:  # cumulative net savings without the investment (used when show_payback is false)
         r["cum_saving"] = r["cum"] + capex
+    full = None  # financial.show_full_use: second scenario where every PV kWh is used on site (e.g. weekend load from elsewhere)
+    if f.get("show_full_use") and scr < 0.995:
+        rf, pbf, _ = simulate(p, scr=1.0)
+        full = dict(payback=pbf, y1_saving=rf[0]["gross"], monthly_saving=rf[0]["gross"] / 12,
+                    irr=irr([-capex] + [r["saving"] for r in rf]), net=rf[-1]["cum"])
     fin = dict(
         rows=rows, payback=payback, payback_year=pb_year, specific_yield=sy, capex=capex, plan=plan,
         # false: part of the plant is supplied by the client, so the price is not the whole investment;
@@ -643,13 +725,19 @@ def finance(p):
         # avoided emissions follow the kWh the site really uses; surplus is curtailed, not exported
         co2_y1=rows[0]["used"] / 1000 * ef,
         co2_total=total_used / 1000 * ef,
-        sens=sens, load=load, scr=scr,
+        sens=sens, load=load, scr=scr, full=full,
         irr=irr([-capex] + [r["saving"] for r in rows]),
         disc=disc,
         npv=sum(r["saving"] / (1 + disc / 100) ** r["year"] for r in rows) - capex,
         trees=rows[0]["used"] / 1000 * ef / TREE_T_CO2_PER_YEAR,
         y1_used=rows[0]["used"], total_used=total_used,
+        bw=battery_wbp(p), y1_batt_dis=rows[0]["batt_dis"], y1_batt_chg=rows[0]["batt_chg"], y1_batt_gain=rows[0]["batt_gain"],
+        y1_pv_saving=rows[0]["used"] * rows[0]["tariff"],
     )
+    if load and fin["bw"]:  # the WBP battery lowers the bill too: keep the energy page in step with the summary
+        gain_m = fin["y1_batt_gain"] / 12
+        load["bill_saving"] += gain_m
+        load["bill_after"] -= gain_m
     fin["txt"] = describe_assumptions(p, fin)
     return fin
 
@@ -838,8 +926,13 @@ def chart_day_v2(fin, w=680, h=270):
     load = _smooth_steps([l for l, _ in ld["day_work"]], per) if ld else [max(pv) * 1.6] * n
     solar = [min(l, v) for l, v in zip(load, pv)]
     batt = fin.get("batt_kwh") or 0
-    charge, dis = battery_dispatch(load, pv, batt, 1 / per) if batt else ([0.0] * n, [0.0] * n)
-    grid = [l - s_ - d for l, s_, d in zip(load, solar, dis)]
+    wbp = bool(batt and fin.get("bw"))
+    if wbp:  # financial.battery_wbp: charged from solar around midday, discharged in the WBP block 18–22
+        charge, dis = wbp_dispatch(load, pv, fin["y1_batt_chg"] / 365, fin["y1_batt_dis"] / 365, per)
+        solar = [min(l, max(v - c, 0.0)) for l, v, c in zip(load, pv, charge)]
+    else:
+        charge, dis = battery_dispatch(load, pv, batt, 1 / per) if batt else ([0.0] * n, [0.0] * n)
+    grid = [max(l - s_ - d, 0.0) for l, s_, d in zip(load, solar, dis)]
     ks = list(range(n))
     pl, pr, pt, pb = 46, 18, 22, 28
     hi = max(max(load), max(pv)) * 1.15  # headroom for the line labels, no empty top band
@@ -866,7 +959,7 @@ def chart_day_v2(fin, w=680, h=270):
         out.append(f'<text x="{X(k):.1f}" y="{h - 8}" text-anchor="middle" class="ax">{hh:02d}.00</text>')
     out.append(f'<polygon points="{X(0):.1f},{Y(0):.1f} {line(solar)} {X(n - 1):.1f},{Y(0):.1f}" class="a-solar"/>')
     hrs = [k / per for k in ks]
-    out += battery_layers(lambda t: X(t * per), Y, hrs, load, solar, charge, dis)
+    out += battery_layers(lambda t: X(t * per), Y, hrs, solar if wbp else load, solar, charge, dis)
     out.append(f'<polyline points="{line(load)}" class="ln-load"/>')
     if batt:  # full solar output, so the charging band reads as part of it
         out.append(f'<polyline points="{line(pv)}" class="ln-pv"/>')
@@ -874,7 +967,7 @@ def chart_day_v2(fin, w=680, h=270):
     out.append(f'<polyline points="{line(solar)}" class="ln-solar"/>')
     km = 12 * per
     out.append(f'<text x="{X(km):.1f}" y="{Y(solar[km] * 0.4):.1f}" text-anchor="middle" class="lbl on-solar">Dari surya</text>')
-    out += battery_labels(lambda t: X(t * per), Y, hrs, load, solar, charge, dis)
+    out += battery_labels(lambda t: X(t * per), Y, hrs, solar if wbp else load, solar, charge, dis)
     kg = int(7.5 * per)
     out.append(f'<text x="{X(kg) - 10:.1f}" y="{Y(grid[kg]) + 4:.1f}" text-anchor="end" class="lbl grid-l">Dari PLN</text>')
     k2 = 21 * per
@@ -1404,6 +1497,30 @@ def option_projects(p):
     return out
 
 
+def conclusion_baseline(p, concl):
+    """Comparison baseline for the closing summary (conclusion.baseline = {label, price_rp, om_rp_per_year, note}):
+    the same PV plant without the battery, priced on its own. Returns its finance() or None."""
+    b = concl.get("baseline")
+    if not b:
+        return None
+    bp = copy.deepcopy(p)
+    bp["system"].pop("battery", None)
+    bp["system"]["battery_kwh"] = 0
+    bp["price"] = dict(bp["price"], total=b["price_rp"])
+    bp["price"].pop("breakdown", None)
+    bp["financial"] = dict(bp["financial"], om_rp_per_year=b.get("om_rp_per_year", bp["financial"].get("om_rp_per_year")))
+    bp["financial"].pop("battery_wbp", None)
+    return dict(finance(bp), label=b.get("label", "PLTS saja"), note=b.get("note", ""), backup=b.get("backup", "Tidak"))
+
+
+def om_pages(p):
+    """Optional O&M package pages: p.om is one block or a list of blocks (one page each)."""
+    om = p.get("om")
+    if not om:
+        return []
+    return [("om", dict(om=blk)) for blk in (om if isinstance(om, list) else [om])]
+
+
 def build_pages_options(opts, pdir):
     """One proposal, several options: cover and comparison once, then summary, system, price and BOQ per option,
     then warranty, the datasheets of all options (each file once) and the closing page."""
@@ -1421,6 +1538,10 @@ def build_pages_options(opts, pdir):
             pages.append(("boq", dict(sections=chunk, part=k, opt=i)))
     if not pre:
         pages.append(("garansi", {}))
+    pages += om_pages(opts[0]["p"])
+    concl = opts[0]["p"].get("conclusion")
+    if concl and not pre:
+        pages.append(("kesimpulan", dict(base=conclusion_baseline(opts[0]["p"], concl))))
     seen, ds_all = set(), []
     for o in opts:
         for ds in o["p"].get("datasheets", []):
@@ -1441,6 +1562,7 @@ def build_pages(p, pdir, fmt):
         if boq_priced(p):  # a priced BOQ is shown even in a preliminary offer
             for i, chunk in enumerate(boq_pages_v2(p["boq"])):
                 pages.append(("boq", dict(sections=chunk, part=i)))
+        pages += om_pages(p)
         pages += [("datasheet", ds) for ds in datasheet_pages(p, pdir, fmt)]
         pages.append(("penutup", {}))
         return pages
@@ -1477,6 +1599,7 @@ def build_pages(p, pdir, fmt):
         for i, chunk in enumerate(boq_pages_v2(boq)):
             pages.append(("boq", dict(sections=chunk, part=i)))
         pages.append(("garansi", {}))
+        pages += om_pages(p)
         for ds in datasheet_pages(p, pdir, fmt):
             pages.append(("datasheet", ds))
         pages.append(("penutup", {}))
@@ -1569,12 +1692,34 @@ def stamp_datasheets(pdf_path, pages, light=True):
                         doc[idx].insert_image(rect, stream=pix.tobytes("jpeg", jpg_quality=DS_JPEG_Q), keep_proportion=True)
                     else:
                         doc[idx].show_pdf_page(rect, src, pg, keep_proportion=True)
-    if light:  # Chrome rasterises SVG filters and some photos larger than needed: cap them, then drop unused font glyphs
+    if light:  # Chrome rasterises SVG filters and some photos larger than needed: cap them
         cap_images(doc, IMG_DPI, IMG_JPEG_Q)
-        doc.subset_fonts()
+        # No doc.subset_fonts(): Chrome already embeds subset fonts, and PyMuPDF's re-subset drops the 'cmap' and 'post'
+        # tables, which Adobe Acrobat/Reader rejects ("Cannot extract the embedded font"). It saved only a few KB.
     tmp = pdf_path.with_suffix(".tmp.pdf")
     doc.save(tmp, garbage=4, deflate=True, clean=light)
     doc.close()
+    tmp.replace(pdf_path)
+
+
+PAGE_DPI, PAGE_JPEG_Q = 150, 75    # default output: every page one JPEG (no fonts or vectors for Adobe to trip over)
+
+
+def flatten_pages(pdf_path, dpi=PAGE_DPI, quality=PAGE_JPEG_Q):
+    """Replace every page with one JPEG of itself. The user asked for this default (2026-11-30) because Adobe
+    Acrobat/Reader was fussy with the text PDF; the cost is text that cannot be selected or searched.
+    `--teks` keeps the text version, `--full` the vector version for print."""
+    src = pymupdf.open(pdf_path)
+    out = pymupdf.open()
+    for page in src:
+        pix = page.get_pixmap(dpi=dpi, alpha=False)
+        new = out.new_page(width=page.rect.width, height=page.rect.height)
+        new.insert_image(new.rect, stream=pix.tobytes("jpeg", jpg_quality=quality))
+    out.set_metadata({k: v for k, v in (src.metadata or {}).items() if k in ("title", "author", "subject", "creator") and v})
+    src.close()
+    tmp = pdf_path.with_suffix(".tmp.pdf")
+    out.save(tmp, garbage=4, deflate=True)
+    out.close()
     tmp.replace(pdf_path)
 
 
@@ -1874,7 +2019,7 @@ def render(p, fin, pdir, fmt, out_dir=None, opts=None, light=True):
     subprocess.run([find_chrome(), "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
                     "--virtual-time-budget=5000", f"--print-to-pdf={pdf_path}", html_path.as_uri()],
                    check=True, capture_output=True)
-    stamp_datasheets(pdf_path, pages, light)
+    stamp_datasheets(pdf_path, pages, bool(light))
     print(f"Wrote {pdf_path} ({len(pages)} pages, {pdf_path.stat().st_size / 1e6:.1f} MB)")
     return pdf_path
 
@@ -1891,7 +2036,7 @@ def run_check(pdf_path):
         print(r.stderr.rstrip())
 
 
-def main(project_dir, which="v2", out_dir=None, check=True, light=True):
+def main(project_dir, which="v2", out_dir=None, check=True, light="image"):
     pdir = (ROOT / project_dir).resolve()
     p = json.loads((pdir / "project.json").read_text(encoding="utf-8"))
     if is_bos(p):
@@ -1924,7 +2069,10 @@ def main(project_dir, which="v2", out_dir=None, check=True, light=True):
     for fmt in (FORMATS if which == "all" else [which]):
         pdf = render(p, fin, pdir, fmt, out_dir, opts, light)
         if check and fmt == "v2":
-            run_check(pdf)
+            run_check(pdf)  # on the text PDF: the page check reads titles and OVERFLOW? from the text layer
+        if light == "image":
+            flatten_pages(pdf)
+            print(f"  -> semua halaman jadi gambar: {pdf.stat().st_size / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":
@@ -1933,4 +2081,6 @@ if __name__ == "__main__":
     main(args[0] if args else "projects/contoh-industri",
          args[1] if len(args) > 1 else "v2",  # v2 = standard template since 2026-10-22
          check="--no-check" not in sys.argv,
-         light="--full" not in sys.argv)  # --full: vector datasheets and pictures as Chrome wrote them (print shop)
+         # default: every page a JPEG (opens cleanly in Adobe and on slow laptops); --teks: light text PDF;
+         # --full: vector datasheets and pictures as Chrome wrote them (print shop)
+         light=False if "--full" in sys.argv else True if "--teks" in sys.argv else "image")

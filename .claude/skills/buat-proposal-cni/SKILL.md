@@ -39,7 +39,7 @@ Isi `system`:
 
 `price.total` = `total` dari BOQ (sebelum PPN), `vat_pct` 11.
 
-Harga peralatan yang diganti (dipakai untuk biaya penggantian di arus kas, bukan tampil di proposal):
+Harga peralatan (tetap diisi; dipakai hanya bila user minta biaya penggantian di arus kas, tidak tampil di proposal):
 - `system.inverter.price_rp` = jumlah kolom `total` baris inverter dari `read_boq` (baris "Inverter On-Grid/On Grid/Hybrid", semua model bila campuran; **bukan** breaker, busbar, atau shelter inverter).
 - `system.battery_price_rp` = `total` baris "Baterai" bila sistem hybrid (isi juga `system.battery_kwh`).
 - Kosong → `build.py`/`assemble.py` memberi peringatan dan memakai 10% (inverter) / 25% (baterai) dari investasi. Jangan biarkan kosong di penawaran yang dikirim.
@@ -88,8 +88,8 @@ py -I -X utf8 .claude/skills/buat-proposal-cni/scripts/assemble.py proposal-gene
 - `warnings` soal tagihan (stand × faktor kali, kWh × tarif ≠ TTL) → baca ulang foto bagian itu dan perbaiki sebelum lanjut. Ini tanda salah baca angka.
 - Turunan otomatis: `load.monthly_kwh/monthly_bill_rp` = rata-rata rekening, tarif penghematan = LWBP + PPJ.
 - **Iradiasi**: `financial.peak_sun_hours` (kWh/m²/hari) dan `financial.irradiance_source` diisi otomatis dari `client.city` lewat `GEN/data/irradiance.json` (Global Solar Atlas). Jangan diisi manual kecuali user memberi angka lain. Warning "Kota … tidak ada di data/irradiance.json" → tambahkan kotanya ke tabel (atau isi `peak_sun_hours` + `irradiance_source` dari sumber lain) sebelum build.
-- Asumsi tetap dari `_base` (jangan diubah per proyek tanpa alasan): `performance_ratio` 0,80 · 365 hari · degradasi 1% tahun 1 lalu 0,4%/tahun · O&M 1% investasi/tahun · penggantian inverter tahun 12 · penggantian baterai tahun 10 dan 20 (hanya bila ada baterai) · harga penggantian = harga hari ini.
-- **Rumah tinggal** (`client.segment = Residential`): `assemble.py` otomatis memakai O&M 0,5% dan penggantian baterai tahun 15 (± 6.000 siklus ≈ 16 tahun; O&M rumah lebih ringan), kecuali `inputs.json` mengisi `financial.om_pct_of_capex` / `battery_replacement_years`. Sebut ini di laporan.
+- Asumsi tetap dari `_base` (jangan diubah per proyek tanpa alasan): `performance_ratio` 0,80 · 365 hari · degradasi 1% tahun 1 lalu 0,4%/tahun · O&M 1% investasi/tahun · **tanpa biaya penggantian inverter dan baterai** di proyeksi 25 tahun (berlaku untuk semua skill proposal). Isi `financial.inverter_replacement_years` / `battery_replacement_years` hanya bila user memintanya.
+- **Rumah tinggal** (`client.segment = Residential`): `assemble.py` otomatis memakai O&M 0,5% (O&M rumah lebih ringan), kecuali `inputs.json` mengisi `financial.om_pct_of_capex`. Sebut ini di laporan.
 
 ## 5. Build dan cek
 
@@ -98,7 +98,7 @@ py proposal-generator/build.py projects/<id>
 py -I -X utf8 .claude/skills/buat-proposal-cni/scripts/check_pdf.py proposal-generator/output/<id>.pdf
 ```
 
-**Ukuran file.** Klien membuka PDF di Chrome/Edge (Windows 10+), jadi `build.py` langsung membuat versi ringan: halaman datasheet ditempel sebagai JPEG 150 dpi, semua gambar dibatasi 140 dpi, font di-subset. Foto/layout mentah dari user (PNG/JPG besar, tangkapan 3D) tidak perlu dikompres sendiri: salin ke `projects/<id>/img/`, generator memperkecilnya. Target ≤ 3–4 MB untuk ± 15–20 halaman; lebih besar → cari gambar atau datasheet yang berat. `--full` (datasheet vektor, gambar asli) hanya bila user minta untuk cetak. Sebut ukuran PDF di laporan.
+**Format dan ukuran file.** Default `build.py`: **setiap halaman jadi satu gambar JPEG 150 dpi** (tanpa font/vektor), supaya PDF terbuka mulus di Adobe Reader dan laptop lemah. Konsekuensinya teks tidak bisa dipilih atau dicari. `--teks` = versi teks ringan (datasheet JPEG 150 dpi, gambar dibatasi 140 dpi, font apa adanya dari Chrome; jangan di-subset ulang karena Adobe menolak font tanpa tabel cmap/post), hanya bila user minta teks bisa disalin. Foto/layout mentah dari user (PNG/JPG besar, tangkapan 3D) tidak perlu dikompres sendiri: salin ke `projects/<id>/img/`, generator memperkecilnya. Target ≤ 3–4 MB untuk ± 15–20 halaman; lebih besar → cari gambar atau datasheet yang berat. `--full` (datasheet vektor, gambar asli) hanya bila user minta untuk cetak. Sebut ukuran PDF di laporan.
 
 `build.py` otomatis menjalankan `check_pdf.py` setelah PDF jadi (matikan dengan `--no-check`) dan mencetak peringatan validasi (`! …`: termin ≠ 100%, jumlah inverter/modul tidak cocok kapasitas, `{kota}` tersisa, harga inverter/baterai kosong, payback di luar 2–15 tahun, layout tidak ditemukan). **Baca dan selesaikan semua peringatan** sebelum melapor.
 
@@ -109,7 +109,7 @@ Lalu **lihat** PNG halaman yang berisi data proyek (cover, ringkasan, profil beb
 - total harga = BOQ, PPN 11%, grand total cocok;
 - tabel rekening = angka di foto; tidak ada data pribadi;
 - angka masuk akal: payback 3–10 tahun ("lebih dari 25 tahun" = harga/asumsi salah, jangan kirim), solar share < 100%, tidak ada "None"/"{kota}"/"nan";
-- halaman Penghematan memuat sumber iradiasi, PR, O&M, dan tahun penggantian; kolom Biaya di Proyeksi terisi di tahun penggantian.
+- halaman Penghematan memuat sumber iradiasi, PR, dan O&M; tidak ada baris penggantian inverter/baterai (kecuali user memintanya).
 
 Perbaiki dan build ulang sampai bersih. Jangan lapor selesai sebelum PDF dicek.
 
@@ -130,6 +130,6 @@ Nama folder klien tidak boleh ditulis ke file yang di-commit (repo publik).
 Singkat, Bahasa Indonesia:
 - path PDF di `D:\proposal\...` (dan kirim file ke user); sebut bila foldernya baru dibuat;
 - kapasitas, harga, hemat/bulan, payback;
-- asumsi yang dipakai: iradiasi kota X kWh/m²/hari (sumber) × performance ratio 80% × 365 hari, degradasi 1% tahun 1 lalu 0,4%/tahun, O&M 1% investasi/tahun, penggantian inverter tahun 12 (Rp …) dan baterai tahun 10 dan 20 bila ada (rumah tinggal: O&M 0,5% dan baterai sekali di tahun 15), eskalasi tarif 2%/tahun, tanpa ekspor;
+- asumsi yang dipakai: iradiasi kota X kWh/m²/hari (sumber) × performance ratio 80% × 365 hari, degradasi 1% tahun 1 lalu 0,4%/tahun, O&M 1% investasi/tahun (rumah tinggal 0,5%), tanpa biaya penggantian inverter/baterai, eskalasi tarif 2%/tahun, tanpa ekspor;
 - balik modal, IRR, hemat per bulan (hemat per bulan = pengurangan tagihan, sebelum O&M), dan produksi kWh per bulan (sama dengan baris "Produksi listrik surya" di Ringkasan Eksekutif; keuntungan bersih 25 tahun dan biaya listrik surya/LCOE tidak lagi ditampilkan di Ringkasan);
 - yang masih placeholder/belum ada (layout, datasheet tidak ketemu).

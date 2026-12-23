@@ -55,17 +55,15 @@ def check_bills(bills, warn):
 
 
 def residential_defaults(p, inp, derived):
-    """Homes: O&M 0,5% of capex per year and the battery replaced once at year 15 (about 6.000 cycles = 16 years at one
-    cycle a day), unless the inputs set them. The factory defaults in _base (O&M 1%, battery years 10 and 20) stay for everyone else."""
+    """Homes: O&M 0,5% of capex per year unless the inputs set it (_base keeps 1% for everyone else).
+    No inverter or battery replacement is projected by default for any segment (_base sets both lists empty);
+    a project that wants one sets financial.inverter_replacement_years / battery_replacement_years in its inputs."""
     if get(p, "client.segment") != "Residential":
         return
     fin_in = inp.get("financial") or {}
     if "om_pct_of_capex" not in fin_in:
         p["financial"]["om_pct_of_capex"] = 0.5
         derived["om_pct_of_capex"] = 0.5
-    if "battery_replacement_years" not in fin_in:
-        p["financial"]["battery_replacement_years"] = [15]
-        derived["battery_replacement_years"] = [15]
 
 
 def fill_irradiance(gen, p, inp, city, warn, derived):
@@ -114,7 +112,10 @@ def main(gen_dir, pid, inputs_path):
     if not p.get("boq"):
         missing.append("boq")
     bills = p.get("pln_bills") or []
-    if not is_dev and not get(p, "meta.preliminary"):  # a preliminary offer has no savings, so no load is needed
+    # A preliminary offer has no savings, so no load is needed. Neither does an offer with an explicit tariff and no load:
+    # build.py then counts all solar output as used on site (factory daytime load larger than the PV output).
+    no_load_ok = get(inp, "financial.pln_tariff_rp_kwh") and not inp.get("load")
+    if not is_dev and not get(p, "meta.preliminary") and not no_load_ok:
         if not bills and not get(p, "load.monthly_bill_rp") and not get(p, "load.monthly_kwh"):
             missing.append("pln_bills ATAU load.monthly_bill_rp (tagihan bulanan)")
         if not bills and p.get("load") and not get(p, "load.work_hours"):

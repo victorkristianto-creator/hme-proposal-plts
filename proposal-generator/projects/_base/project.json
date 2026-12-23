@@ -14,8 +14,8 @@
     "degradation_pct": 0.4,
     "tariff_escalation_pct": 2,
     "om_pct_of_capex": 1,
-    "inverter_replacement_years": [12],
-    "battery_replacement_years": [10, 20],
+    "inverter_replacement_years": [],
+    "battery_replacement_years": [],
     "years": 25,
     "grid_emission_factor_t_mwh": 0.87,
     "sensitivity_escalation_pct": [
